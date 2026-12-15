@@ -73,7 +73,7 @@ def approve(doc_id, user, comment=''):
     else:
         doc.status = 'APPROVED'
         doc.save(update_fields=['status', 'updated_at'])
-        kind_of(doc.kind).approved(target_id(doc), user)   # 마지막 승인 = 대상 문서 확정(같은 트랜잭션)
+        kind_of(doc.kind).approved(target_id(doc), user)   # 마지막 승인 = 대상 문서의 승인 처리(같은 트랜잭션)
     return doc
 
 

@@ -34,11 +34,12 @@ class JournalTest(TestCase):
     def test_unbalanced_rejected_by_db(self):
         """코드를 거치지 않고 줄을 넣어도, 확정 상태로 COMMIT 하려는 순간 DB 가 거부한다."""
         a103, a830 = Account.objects.get(code='103'), Account.objects.get(code='830')
-        with self.assertRaises(IntegrityError):
+        with self.assertRaisesMessage(IntegrityError, '차변 100, 대변 90'):
             with transaction.atomic():
-                e = JournalEntry.objects.create(doc_no='JE-X', entry_date=D, status='POSTED')
+                e = JournalEntry.objects.create(doc_no='JE-X', entry_date=D)          # 작성 중일 때는 안 맞아도 된다
                 JournalLine.objects.create(entry=e, account=a830, debit=100)
                 JournalLine.objects.create(entry=e, account=a103, credit=90)
+                JournalEntry.objects.filter(pk=e.pk).update(status='POSTED')
                 with connection.cursor() as c:
                     c.execute('SET CONSTRAINTS ALL IMMEDIATE')   # 시험 안에서 COMMIT 시점 검사를 앞당긴다
 

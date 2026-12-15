@@ -73,7 +73,7 @@ class DeptAssignment(Stamped):
 
 
 class LeaveOfAbsence(Stamped):
-    """휴직 기간. 근태·급여·연차 계산에서 빠지는 기간."""
+    """휴직 기간. 근무일과 무급 계산에서 빠진다. 연차는 휴직 사유마다 세는 법이 달라 자동으로 판정하지 않는다(15장)."""
     employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name='absences')
     period = DateRangeField()
     reason = models.CharField(max_length=100)
