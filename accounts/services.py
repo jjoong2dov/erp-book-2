@@ -20,3 +20,43 @@ def retire(user, day, by):
     audit(by, 'RETIRE', user, after={'retired_at': day.isoformat()})
     return [l.doc for l in ApprovalLine.objects.select_related('doc').filter(
         approver=user, status='WAITING', doc__status='IN_PROGRESS', doc__current_step=F('step'))]
+
+
+@transaction.atomic
+def move_department(dept, new_parent, by):
+    """부서를 다른 부서 아래로 옮긴다(new_parent=None 이면 맨 위로).
+    순환(자기 아래 부서 밑으로 옮기기)을 막는다. 두 사람이 동시에 A→B 밑, B→A 밑으로 옮기면
+    각자 검사할 때는 순환이 없어 보이므로, 부서 표를 잠가 한 번에 한 사람만 옮기게 한다."""
+    from django.db import connection
+
+    from .models import Department
+    from .tree import ancestor_ids
+    with connection.cursor() as cur:
+        # 읽기(조회 화면)는 막지 않고, 부서를 바꾸는 다른 트랜잭션만 기다리게 하는 잠금
+        cur.execute('LOCK TABLE accounts_department IN SHARE ROW EXCLUSIVE MODE')
+    dept = Department.objects.get(pk=dept.pk)
+    if new_parent is not None:
+        new_parent = Department.objects.get(pk=new_parent.pk)
+        if not new_parent.is_active:
+            raise BusinessError('사용하지 않는 부서 밑으로 옮길 수 없습니다.')
+        if dept.pk in ancestor_ids(new_parent.pk):
+            raise BusinessError(f'{dept.name} 을(를) 자기 아래 부서인 {new_parent.name} 밑으로 옮길 수 없습니다.')
+    before = dept.parent_id
+    dept.parent = new_parent
+    dept.save(update_fields=['parent'])
+    audit(by, 'DEPT_MOVE', dept, before={'parent_id': before}, after={'parent_id': dept.parent_id})
+    return dept
+
+
+@transaction.atomic
+def transfer(user, new_dept, by):
+    """사람의 부서를 바꾼다. 이 사람이 전에 만든 문서의 부서(dept)는 바뀌지 않는다."""
+    from accounts.models import User
+    u = User.objects.select_for_update().get(pk=user.pk)
+    if not new_dept.is_active:
+        raise BusinessError('사용하지 않는 부서로 옮길 수 없습니다.')
+    before = u.department_id
+    u.department = new_dept
+    u.save(update_fields=['department'])
+    audit(by, 'TRANSFER', u, before={'department_id': before}, after={'department_id': new_dept.pk})
+    return u

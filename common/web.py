@@ -22,7 +22,9 @@ def scoped(qs, user):
     if s == 'ALL':
         return qs
     if s == 'DEPT' and user.department_id:
-        return qs.filter(created_by__department_id=user.department_id)
+        # 2권 4장: 문서를 만든 당시 부서가 "내 부서와 그 아래"에 있으면 보인다
+        from accounts.tree import subtree_ids
+        return qs.filter(dept_id__in=subtree_ids(user.department_id))
     return qs.filter(created_by=user)
 
 

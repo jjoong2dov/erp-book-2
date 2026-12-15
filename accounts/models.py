@@ -5,10 +5,14 @@ from django.db import models
 class Department(models.Model):
     code = models.CharField(max_length=20, unique=True)
     name = models.CharField(max_length=100)
-    # 2권에서 부서 트리로 넓힐 자리. 1권에서는 늘 비워 둔다.
+    # 위 부서(2권 4장부터 사용). 비어 있으면 맨 위.
     parent = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True,
                                related_name='children')
     is_active = models.BooleanField(default=True, db_default=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=~models.Q(parent=models.F('id')),
+                                              name='ck_dept_not_own_parent')]
 
     def __str__(self):
         return self.name

@@ -1,11 +1,11 @@
 from django.db import models
 from django.db.models import F, Q
 
-from common.models import Stamped
+from common.models import DeptStamped, Stamped
 from masters.models import Item, Partner, Warehouse
 
 
-class PurchaseOrder(Stamped):
+class PurchaseOrder(Stamped, DeptStamped):
     DRAFT, SUBMITTED, APPROVED, REJECTED, CLOSED, CANCELED = (
         'DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CLOSED', 'CANCELED')
     STATUSES = [(DRAFT, '작성'), (SUBMITTED, '결재 중'), (APPROVED, '확정'),

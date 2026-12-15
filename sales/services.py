@@ -19,7 +19,8 @@ def create_order(partner, order_date, lines, user, memo=''):
         raise BusinessError('매출처로 쓸 수 없는 거래처입니다.')
     so = SalesOrder.objects.create(
         doc_no=next_doc_no('SO', order_date), partner=partner, partner_name=partner.name,
-        order_date=order_date, memo=memo, created_by=user, updated_by=user)
+        order_date=order_date, memo=memo, created_by=user, updated_by=user,
+        dept=user.department, dept_name=user.department.name if user.department_id else '')
     total = 0
     for no, (item, qty, price) in enumerate(lines, 1):
         if not item.is_active:
