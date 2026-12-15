@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% block content %}
+<h4>기초잔액 올리기</h4>
+<p class="small text-muted">첫 줄 제목: {{ headers|join:", " }} · 구분은 재고·미수금·미지급금 · <a href="{% url 'opening_template' %}">양식 받기</a></p>
+<form method="post" enctype="multipart/form-data" class="d-flex gap-2 mb-3">{% csrf_token %}
+<input type="date" name="as_of" class="form-control form-control-sm w-auto" aria-label="기준일"><input type="file" name="file" accept=".xlsx" class="form-control form-control-sm w-auto" aria-label="엑셀 파일">
+<button class="btn btn-sm btn-primary">미리 보기</button></form>
+<ul>{% for b in rows %}<li><a href="{% url 'opening_preview' b.pk %}">{{ b.file_name }}</a> — {{ b.get_status_display }} {{ b.created_at|date:'Y-m-d H:i' }}</li>{% empty %}<li>올린 파일이 없습니다.</li>{% endfor %}</ul>
+{% endblock %}

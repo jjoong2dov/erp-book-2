@@ -4,6 +4,7 @@ from django.urls import path
 
 from approval import views as av
 from common import audit_views as adv
+from common import upload_views as uv
 from common import views as cv
 from finance import views as fv
 from inventory import doc_views as dv
@@ -66,6 +67,10 @@ urlpatterns = [
     path('vouchers/', fv.voucher_list, name='voucher_list'),
     path('balances/', fv.balance_list, name='balance_list'),
     path('close/', fv.close_list, name='close_list'),
+    path('opening/', uv.opening_upload, name='opening_upload'),
+    path('opening/template/', uv.opening_template, name='opening_template'),
+    path('opening/<int:pk>/', uv.opening_preview, name='opening_preview'),
+    path('opening/<int:pk>/confirm/', uv.opening_confirm, name='opening_confirm'),
     path('payslips/', yv.payslip_list, name='payslip_list'),
     path('payslips/<int:pk>/', yv.payslip, name='payslip'),
     path('payments/new/', fv.payment_new, name='payment_new'),

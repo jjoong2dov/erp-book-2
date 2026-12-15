@@ -34,9 +34,11 @@
     <li><a class="dropdown-item" href="{% url 'movement' %}">재고 수불부</a></li>
     {% if perms.inventory.view_returndoc %}<li><a class="dropdown-item" href="{% url 'return_list' %}">반품</a></li>{% endif %}
     {% if perms.inventory.add_stockadjustment %}<li><a class="dropdown-item" href="{% url 'adjust_new' %}">재고 조정</a></li>{% endif %}
-    {% if perms.inventory.view_stockcount %}<li><a class="dropdown-item" href="{% url 'count_list' %}">재고 실사</a></li>{% endif %}</ul></li>
+    {% if perms.inventory.view_stockcount %}<li><a class="dropdown-item" href="{% url 'count_list' %}">재고 실사</a></li>{% endif %}
+    {% if perms.inventory.add_stockopening and perms.finance.add_partneropeningbalance %}<li><a class="dropdown-item" href="{% url 'opening_upload' %}">기초잔액 올리기</a></li>{% endif %}</ul></li>
    {% endif %}
    <li class="nav-item"><a class="nav-link" href="{% url 'approval_inbox' %}">결재함</a></li>
+   <li class="nav-item"><a class="nav-link" href="{% url 'payslip_list' %}">임금명세서</a></li>
    {% if perms.finance.view_tradevoucher %}
    <li class="nav-item dropdown"><a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">재무</a>
     <ul class="dropdown-menu"><li><a class="dropdown-item" href="{% url 'voucher_list' %}">거래 전표</a></li>

@@ -11,21 +11,21 @@ from .models import Account, JournalLine
 from .services import balance, book_start, stock_by_account
 
 
-def _sum(qs):
-    a = qs.aggregate(d=Sum('debit'), c=Sum('credit'))
-    return a['d'] or 0, a['c'] or 0
-
-
 def trial_balance(start, end):
-    """계정별 [기초, 기간 차변, 기간 대변, 기말]. 기초·기말은 차변 - 대변."""
+    """계정별 [기초, 기간 차변, 기간 대변, 기말]. 기초·기말은 차변 - 대변.
+    19장: 계정마다 따로 세던 것을 한 번의 묶음 조회로 바꿨다(계정 26개면 조회 53번 → 2번)."""
+    before, within = Q(entry__entry_date__lt=start), Q(entry__entry_date__gte=start)
+    sums = {r['account']: r for r in JournalLine.objects.filter(entry__status='POSTED', entry__entry_date__lte=end)
+            .values('account').annotate(od=Sum('debit', filter=before, default=0), oc=Sum('credit', filter=before, default=0),
+                                        d=Sum('debit', filter=within, default=0), c=Sum('credit', filter=within, default=0))
+            .order_by()}
     rows = []
-    for a in Account.objects.all():
-        base = JournalLine.objects.filter(account=a, entry__status='POSTED')
-        od, oc = _sum(base.filter(entry__entry_date__lt=start))
-        d, c = _sum(base.filter(entry__entry_date__range=(start, end)))
-        if od or oc or d or c:
-            rows.append(dict(code=a.code, name=a.name, type=a.type, opening=od - oc, debit=d, credit=c,
-                             closing=od - oc + d - c))
+    for a in Account.objects.order_by('code'):
+        r = sums.get(a.pk)
+        if r and (r['od'] or r['oc'] or r['d'] or r['c']):
+            opening = r['od'] - r['oc']
+            rows.append(dict(code=a.code, name=a.name, type=a.type, opening=opening, debit=r['d'], credit=r['c'],
+                             closing=opening + r['d'] - r['c']))
     return rows
 
 
