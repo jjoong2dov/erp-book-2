@@ -119,7 +119,9 @@ def confirm_shipment(shipment_id, user, request_key=None):
     s.status, s.total, s.updated_by = 'CONFIRMED', cost_total, user
     s.save(update_fields=['status', 'total', 'updated_by', 'updated_at'])
     audit(user, 'CONFIRM', s, after={'doc_no': s.doc_no, 'cost_total': cost_total})
-    make_voucher('SALES', s.order.partner, s.shipped_date, 'SHIPMENT', s.pk, sales_total, user)
+    v = make_voucher('SALES', s.order.partner, s.shipped_date, 'SHIPMENT', s.pk, sales_total, user)
+    from accounting.rules import on_shipment   # 2권 12장
+    on_shipment(s, v, user)
     so = s.order
     if not so.lines.filter(shipped_qty__lt=F('qty')).exists():
         _change_status(so.pk, ['CONFIRMED'], 'CLOSED', user, 'CLOSE')

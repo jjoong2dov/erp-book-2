@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
+from accounting.models import Account
 from approval import services as ap
 from common.screens import DateField, Pick, form_page, post_day, post_int, show_doc, show_list, today
 from common.web import guarded, scoped
@@ -34,12 +35,14 @@ class ExpenseForm(forms.Form):
     payee = Pick(Partner.objects.filter(is_active=True).order_by('code'), '받는 곳')
     title = forms.CharField(max_length=100, label='내용')
     amount = forms.IntegerField(min_value=1, label='금액(원)')
+    account = Pick(Account.objects.filter(is_active=True, type='EXP', code__startswith='8').exclude(code='801').order_by('code'),
+                   '비용 종류')
 
 
 @guarded('finance.add_expense')
 def expense_new(request):
     def do(c):
-        e = fs.create_expense(c['day'], c['payee'], c['title'], c['amount'], request.user)
+        e = fs.create_expense(c['day'], c['payee'], c['title'], c['amount'], request.user, account_code=c['account'].code)
         return 'expense_detail', e.pk
     return form_page(request, ExpenseForm(request.POST or None), '지출 결의', do, '만들었습니다. 결재를 올리세요.')
 
@@ -54,7 +57,8 @@ def expense_detail(request, pk):
         acts.append(dict(label='지급', url=reverse('expense_pay', args=[pk]), fields=[('day', '지급일', 'date', today())]))
     return show_doc(request, f'지출 결의 {e.doc_no}', e.get_status_display(),
                     [('올린 사람', str(e.created_by)), ('일자', str(e.expense_date)), ('받는 곳', e.payee.name),
-                     ('내용', e.title), ('금액', e.amount), ('지급', e.payment.doc_no if e.payment else '')], actions=acts)
+                     ('내용', e.title), ('금액', e.amount), ('비용 계정', e.account_code),
+                     ('지급', e.payment.doc_no if e.payment else '')], actions=acts)
 
 
 @require_POST

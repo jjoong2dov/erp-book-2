@@ -12,8 +12,8 @@ from .test_flow import FlowMixin
 
 
 class ReturnsTest(FlowMixin, TestCase):
-    def shipped(self, qty):
-        s = self.sell(qty)
+    def shipped(self, qty, price=900):
+        s = self.sell(qty, price)
         ss.confirm_shipment(s.pk, self.f['u1'])
         return s.lines.get()
 
@@ -86,3 +86,21 @@ class ReturnsTest(FlowMixin, TestCase):
         b = self.bal()
         self.assertEqual(sum(l.qty for l in led), b.qty)
         self.assertEqual(sum(l.amount for l in led), b.amount)
+
+    def test_split_returns_leave_no_vat(self):
+        from finance.models import TradeVoucher
+        from finance.services import partner_balance
+        self.buy(3, 100)
+        sl = self.shipped(3, 505)                      # 세액 151원. 매번 10%를 버리면 50×3 = 150원이라 1원이 남는다
+        for _ in range(3):
+            ds.confirm_return(ds.create_sales_return(self.f['seller'], self.f['wh'], D, [(sl, 1)], '불량', self.f['u1']).pk,
+                              self.f['u1'])
+            sl.refresh_from_db()
+        self.assertEqual(sum(v.vat for v in TradeVoucher.objects.filter(kind='SALES')), 0)
+        self.assertEqual(partner_balance(self.f['seller'])['receivable'], 0)
+
+    def test_free_item_can_be_returned(self):
+        po = self.buy(3, 0)                                   # 무상으로 받은 것도 돌려보낼 수 있다
+        d = ds.create_purchase_return(self.f['buyer'], self.f['wh'], D, [(po.receipts.get().lines.get(), 3)], '오배송', self.f['u1'])
+        ds.confirm_return(d.pk, self.f['u1'])
+        self.assertEqual(self.bal().qty, 0)

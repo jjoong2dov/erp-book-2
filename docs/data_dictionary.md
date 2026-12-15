@@ -1200,6 +1200,7 @@
 | payee_id | bigint | 아니오 |  |
 | payment_id | bigint | 예 |  |
 | updated_by_id | bigint | 예 |  |
+| account_code | character varying(10) | 아니오 | '830'::character varying |
 
 제약:
 

@@ -20,9 +20,11 @@ def ensure_period_open(day):
         raise BusinessError(f'{day:%Y-%m} 은(는) 마감된 기간입니다.')
 
 
-def make_voucher(kind, partner, day, source_type, source_id, supply, user):
-    """입고·출고·반품 확정 안에서 부른다. 같은 원문서로 두 번 만들면 DB 유일 조건이 막는다."""
-    vat = abs(supply) * VAT_RATE // 100 * (1 if supply >= 0 else -1)
+def make_voucher(kind, partner, day, source_type, source_id, supply, user, vat=None):
+    """입고·출고·반품 확정 안에서 부른다. 같은 원문서로 두 번 만들면 DB 유일 조건이 막는다.
+    vat: 반품처럼 원래 전표의 세액에서 나눠 온 값이 있으면 그것을 쓴다."""
+    if vat is None:
+        vat = abs(supply) * VAT_RATE // 100 * (1 if supply >= 0 else -1)
     v = TradeVoucher.objects.create(
         doc_no=next_doc_no('TV', day), kind=kind, partner=partner, voucher_date=day,
         source_type=source_type, source_id=source_id, supply_amount=supply, vat=vat,
@@ -37,6 +39,8 @@ def record_payment(kind, partner, day, amount, user, method_code='BANK', memo=''
                                paid_date=day, amount=amount, method_code=method_code,
                                memo=memo, created_by=user, updated_by=user)
     audit(user, 'PAYMENT', p, after={'kind': kind, 'amount': amount})
+    from accounting.rules import on_payment   # 2권 12장
+    on_payment(p, user)
     return p
 
 
@@ -101,12 +105,12 @@ def close_period(yyyymm, user):
 # ---- 2권 8장: 지출 결의 ----
 
 @transaction.atomic
-def create_expense(day, payee, title, amount, user):
+def create_expense(day, payee, title, amount, user, account_code='830'):
     from .models import Expense
     if amount <= 0:
         raise BusinessError('금액은 0보다 커야 합니다.')
     e = Expense.objects.create(doc_no=next_doc_no('EX', day), expense_date=day, payee=payee, title=title,
-                               amount=amount, created_by=user, updated_by=user, dept=user.department,
+                               amount=amount, account_code=account_code, created_by=user, updated_by=user, dept=user.department,
                                dept_name=user.department.name if user.department_id else '')
     audit(user, 'CREATE', e, after={'doc_no': e.doc_no, 'amount': amount})
     return e
@@ -154,6 +158,8 @@ def pay_expense(pk, day, user, method_code='BANK'):
     e.payment, e.status, e.updated_by = p, 'PAID', user
     e.save(update_fields=['payment', 'status', 'updated_by', 'updated_at'])
     audit(user, 'PAYMENT', p, after={'expense': e.doc_no, 'amount': e.amount})
+    from accounting.rules import on_payment
+    on_payment(p, user, expense_account=e.account_code)
     return p
 
 
@@ -208,4 +214,6 @@ def refund(payment_id, amount, day, user, method_code='BANK'):
     p.refunded += amount
     p.save(update_fields=['refunded'])
     audit(user, 'REFUND', r, after={'of': p.doc_no, 'amount': amount})
+    from accounting.rules import on_payment
+    on_payment(r, user)
     return r

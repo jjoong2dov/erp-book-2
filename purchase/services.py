@@ -134,7 +134,9 @@ def confirm_receipt(receipt_id, user, request_key=None):
     r.status, r.updated_by = 'CONFIRMED', user
     r.save(update_fields=['status', 'updated_by', 'updated_at'])
     audit(user, 'CONFIRM', r, after={'doc_no': r.doc_no, 'total': r.total})
-    make_voucher('PURCHASE', r.order.partner, r.received_date, 'RECEIPT', r.pk, r.total, user)
+    v = make_voucher('PURCHASE', r.order.partner, r.received_date, 'RECEIPT', r.pk, r.total, user)
+    from accounting.rules import on_receipt   # 2권 12장: 회계 전환 뒤면 분개도 같은 트랜잭션에서
+    on_receipt(r, v, user)
     # 모두 받았으면 발주 마감
     po = r.order
     if not po.lines.filter(received_qty__lt=F('qty')).exists():

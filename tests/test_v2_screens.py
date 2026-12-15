@@ -177,8 +177,10 @@ class ScreenTest(TestCase):
         self.assertEqual(l.remaining, 40)
 
     def test_expense_to_payment(self):
+        from accounting.models import Account
         self.go('kim')
-        self.post('expense_new', ok='결재를 올리세요', day='2026-03-02', payee=self.v1.pk, title='프린터 수리', amount=80_000)
+        self.post('expense_new', ok='결재를 올리세요', day='2026-03-02', payee=self.v1.pk, title='프린터 수리', amount=80_000,
+                  account=Account.objects.get(code='820').pk)
         e = Expense.objects.get()
         self.post('expense_submit', e.pk, ok='결재 중')
         self.approve('lee')

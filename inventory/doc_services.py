@@ -45,6 +45,37 @@ def create_purchase_return(partner, warehouse, day, lines, reason, user):
     return d
 
 
+def _return_vat(d, lines, src, key):
+    """돌려줄 부가세(2권 12장). 반품마다 10%를 새로 버림 계산하면, 나눠서 전부 반품했을 때 1원씩 남는다.
+    원래 전표의 세액을 '지금까지 돌아온 금액의 몫'으로 나눠, 다 돌아오면 세액도 정확히 0이 되게 한다."""
+    from finance.models import TradeVoucher
+    head, line_key, source = (('shipment_id', 'shipment_line', 'SHIPMENT') if d.kind == 'SALES'
+                              else ('receipt_id', 'receipt_line', 'RECEIPT'))
+    from .models import ReturnLine
+    now = {}
+    for l in lines:
+        h = getattr(src[getattr(l, key)], head)
+        now[h] = now.get(h, 0) + l.qty * l.price
+    vat = 0
+    # 같은 출고의 다른 줄을 동시에 반품하면 둘 다 '앞의 반품 없음'으로 본다 → 원래 전표로 줄을 세운 뒤에 센다
+    for v0 in TradeVoucher.objects.select_for_update().filter(source_type=source, source_id__in=now).order_by('pk'):
+        if v0.supply_amount == 0:
+            continue
+        h, amount = v0.source_id, now[v0.source_id]
+        by_doc = {}
+        for x in ReturnLine.objects.filter(**{f'{line_key}__{head}': h}, doc__status='CONFIRMED').exclude(doc=d):
+            by_doc[x.doc_id] = by_doc.get(x.doc_id, 0) + x.qty * x.price
+        share = lambda n: v0.vat * n // v0.supply_amount
+        past = back = 0                      # 앞서 돌아온 금액과, 그때 실제로 돌려준 세액
+        for rv in TradeVoucher.objects.filter(source_type='RETURN', source_id__in=by_doc).order_by('pk'):
+            n = by_doc[rv.source_id]
+            # 이 출고만 담은 반품이면 전표의 세액을 그대로 쓴다(1권 코드가 따로 버림해 적게 돌려준 것도 마지막에 맞는다)
+            back += -rv.vat if rv.supply_amount == -n else share(past + n) - share(past)
+            past += n
+        vat += share(past + amount) - back
+    return vat
+
+
 @transaction.atomic
 def confirm_return(doc_id, user):
     from purchase.models import ReceiptLine
@@ -97,8 +128,10 @@ def confirm_return(doc_id, user):
     d.save(update_fields=['status', 'total', 'updated_by', 'updated_at'])
     audit(user, 'CONFIRM', d, after={'doc_no': d.doc_no, 'total': total})
     from finance.services import make_voucher
-    make_voucher('SALES' if d.kind == 'SALES' else 'PURCHASE', d.partner, d.return_date,
-                 'RETURN', d.pk, -total, user)
+    v = make_voucher('SALES' if d.kind == 'SALES' else 'PURCHASE', d.partner, d.return_date,
+                     'RETURN', d.pk, -total, user, vat=-_return_vat(d, lines, src, key))
+    from accounting.rules import on_return   # 2권 12장
+    on_return(d, v, user)
     return d
 
 
@@ -132,6 +165,8 @@ def _adjust(warehouse, day, reason_code, lines, user, memo, check_count=False):
             line.unit_cost, line.amount = cost, -amount
         line.save(update_fields=['unit_cost', 'amount'])
     audit(user, 'ADJUST', a, after={'doc_no': a.doc_no, 'reason': reason_code})
+    from accounting.rules import on_adjust   # 2권 12장(실사 확정도 여기를 지난다)
+    on_adjust(a, user)
     return a
 
 
