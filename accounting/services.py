@@ -1,0 +1,146 @@
+"""2권 11장: 분개 전표 만들기·확정·역분개, 회계 전환(기초잔액)."""
+from django.db import transaction
+from django.db.models import Sum
+
+from common.services import BusinessError, audit, next_doc_no
+from finance.services import ensure_period_open
+
+from .models import Account, BookSetup, JournalEntry, JournalLine
+
+
+def _account(code):
+    try:
+        a = Account.objects.get(code=code)
+    except Account.DoesNotExist:
+        raise BusinessError(f'없는 계정과목입니다: {code}')
+    if not a.is_active:
+        raise BusinessError(f'쓰지 않는 계정과목입니다: {a}')
+    return a
+
+
+@transaction.atomic
+def create_entry(day, lines, user, source_type='MANUAL', source_id=None, memo='', post=True):
+    """lines: [(계정 코드, 차변, 대변, 거래처 또는 None, 메모), ...]
+    DB 트리거도 차대를 검사하지만, 사람이 읽을 메시지를 먼저 주려고 여기서도 본다."""
+    if len(lines) < 2:
+        raise BusinessError('분개는 줄이 두 개 이상이어야 합니다.')
+    d = sum(l[1] for l in lines)
+    c = sum(l[2] for l in lines)
+    if d != c:
+        raise BusinessError(f'차변 합계 {d:,}원과 대변 합계 {c:,}원이 다릅니다.')
+    for code, debit, credit, *_ in lines:
+        if not ((debit > 0 and credit == 0) or (debit == 0 and credit > 0)):
+            raise BusinessError(f'{code}: 한 줄은 차변이나 대변 한쪽에만 금액을 적습니다.')
+    if post:
+        ensure_period_open(day)
+    e = JournalEntry.objects.create(doc_no=next_doc_no('JE', day), entry_date=day, source_type=source_type,
+                                    source_id=source_id, memo=memo, created_by=user, updated_by=user)
+    for code, debit, credit, partner, lmemo in lines:
+        JournalLine.objects.create(entry=e, account=_account(code), debit=debit, credit=credit,
+                                   partner=partner, memo=lmemo)
+    if post:
+        e.status = JournalEntry.POSTED
+        e.save(update_fields=['status'])
+    audit(user, 'JOURNAL', e, after={'doc_no': e.doc_no, 'amount': d, 'source': f'{source_type}:{source_id}'})
+    return e
+
+
+@transaction.atomic
+def post_entry(entry_id, user):
+    e = JournalEntry.objects.select_for_update().get(pk=entry_id)   # 줄 넣기(트리거의 FOR SHARE)와 부딪친다
+    if e.status != JournalEntry.DRAFT:
+        raise BusinessError('이미 확정한 전표입니다.')
+    ensure_period_open(e.entry_date)
+    agg = e.lines.aggregate(d=Sum('debit'), c=Sum('credit'))
+    if (agg['d'] or 0) != (agg['c'] or 0) or e.lines.count() < 2:
+        raise BusinessError(f'차변 {agg["d"] or 0:,}원, 대변 {agg["c"] or 0:,}원 — 맞지 않아 확정할 수 없습니다.')
+    e.status, e.updated_by = JournalEntry.POSTED, user
+    e.save(update_fields=['status', 'updated_by', 'updated_at'])
+    audit(user, 'POST', e)
+    return e
+
+
+@transaction.atomic
+def reverse_entry(entry_id, day, user, memo=''):
+    """역분개: 원래 전표는 그대로 두고, 차변·대변을 바꾼 전표를 하나 더 확정한다."""
+    e = JournalEntry.objects.select_for_update().get(pk=entry_id)
+    if e.status != JournalEntry.POSTED:
+        raise BusinessError('확정한 전표만 역분개합니다. 작성 중인 전표는 고치면 됩니다.')
+    if e.reverses_id:
+        raise BusinessError('역분개 전표를 다시 역분개할 수 없습니다. 원래 거래를 새로 분개하세요.')
+    if JournalEntry.objects.filter(reverses=e).exists():
+        raise BusinessError('이미 역분개한 전표입니다.')
+    ensure_period_open(day)
+    r = JournalEntry.objects.create(doc_no=next_doc_no('JE', day), entry_date=day, source_type=e.source_type,
+                                    source_id=e.source_id, memo=memo or f'{e.doc_no} 역분개', reverses=e,
+                                    created_by=user, updated_by=user)
+    for l in e.lines.all():
+        JournalLine.objects.create(entry=r, account=l.account, debit=l.credit, credit=l.debit, partner=l.partner,
+                                   memo=l.memo)
+    r.status = JournalEntry.POSTED
+    r.save(update_fields=['status'])
+    audit(user, 'REVERSE', r, after={'of': e.doc_no})
+    return r
+
+
+def balance(code, until=None, partner=None):
+    """계정 잔액(차변 - 대변). until 이 있으면 그날까지. 자산·비용은 +, 부채·자본·수익은 - 로 나온다."""
+    qs = JournalLine.objects.filter(account__code=code, entry__status='POSTED')
+    if until:
+        qs = qs.filter(entry__entry_date__lte=until)
+    if partner is not None:
+        qs = qs.filter(partner=partner)
+    agg = qs.aggregate(d=Sum('debit'), c=Sum('credit'))
+    return (agg['d'] or 0) - (agg['c'] or 0)
+
+
+# ---- 회계 전환 ----
+
+@transaction.atomic
+def open_books(start_date, cash, user, capital=0):
+    """전환일의 기초잔액 전표를 한 장 만든다. 1권 데이터에서 거래처 잔액·재고 금액을 가져오고,
+    보통예금(cash)·자본금(capital)은 사람이 통장·등기부를 보고 넣는다. 남는 차이는 이월이익잉여금.
+
+    재고 원장에는 '업무 날짜'가 아니라 확정한 시각이 남으므로, 전환일 이후 거래가 이미 있으면
+    전환일 기준 잔액을 정확히 만들 수 없다 → 그런 거래가 있으면 거부한다(전환일 아침, 업무 전에 실행)."""
+    from finance.models import Payment, TradeVoucher
+    from finance.services import partner_balance
+    from inventory.models import StockBalance
+    from masters.models import Partner
+    if BookSetup.objects.exists():
+        raise BusinessError('이미 기초잔액을 만들었습니다. 고치려면 역분개 뒤 손으로 조정 분개를 하세요.')
+    if (TradeVoucher.objects.filter(voucher_date__gte=start_date).exists()
+            or Payment.objects.filter(paid_date__gte=start_date).exists()):
+        raise BusinessError('전환일 이후 날짜의 거래가 이미 있습니다. 전환일을 바꾸거나 거래 전에 실행하세요.')
+    lines = []
+    if cash:
+        lines.append(('103', cash, 0, None, '통장 잔액'))
+    for p in Partner.objects.order_by('code'):
+        b = partner_balance(p)
+        r, pay = b['receivable'], b['payable']
+        if r > 0:
+            lines.append(('108', r, 0, p, '기초 외상매출금'))
+        elif r < 0:
+            lines.append(('259', 0, -r, p, '기초 선수금'))
+        if pay > 0:
+            lines.append(('251', 0, pay, p, '기초 외상매입금'))
+        elif pay < 0:
+            lines.append(('131', -pay, 0, p, '기초 선급금'))
+    stock = StockBalance.objects.aggregate(a=Sum('amount'))['a'] or 0
+    if stock:
+        lines.append(('146', stock, 0, None, '기초 상품'))
+    if capital:
+        lines.append(('331', 0, capital, None, '자본금'))
+    diff = sum(l[1] for l in lines) - sum(l[2] for l in lines)
+    if diff > 0:
+        lines.append(('375', 0, diff, None, '차액(이월이익잉여금)'))
+    elif diff < 0:
+        lines.append(('375', -diff, 0, None, '차액(이월결손금)'))
+    e = create_entry(start_date, lines, user, source_type='OPENING', source_id=None, memo='회계 전환 기초잔액')
+    BookSetup.objects.create(start_date=start_date, opening=e)
+    return e
+
+
+def book_start():
+    s = BookSetup.objects.first()
+    return s.start_date if s else None
