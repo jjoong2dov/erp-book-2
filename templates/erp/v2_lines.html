@@ -1,0 +1,14 @@
+{% extends 'base.html' %}{% load erp %}
+{% block content %}
+<h4>{{ title }}</h4>
+<form method="post">{% csrf_token %}
+{% for e in head.non_field_errors %}<div class="alert alert-danger">{{ e }}</div>{% endfor %}
+<div class="row mb-3">{% for f in head %}<div class="col-md-3"><label class="form-label" for="{{ f.id_for_label }}">{{ f.label }}</label>{% if f.field.widget.input_type == 'checkbox' %}<div>{{ f }}</div>{% else %}{{ f|add_class }}{% endif %}
+{% for e in f.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}</div>{% endfor %}</div>
+{{ lines.management_form }}
+<table class="table table-sm"><thead><tr>{% for f in lines.empty_form.visible_fields %}<th>{{ f.label }}</th>{% endfor %}</tr></thead><tbody>
+{% for form in lines %}<tr>{% for f in form.visible_fields %}<td>{{ f|add_class }}{% for e in f.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}</td>{% endfor %}</tr>
+{% if form.non_field_errors %}<tr><td colspan="9" class="text-danger small">{{ form.non_field_errors|join:' ' }}</td></tr>{% endif %}{% endfor %}
+</tbody></table>
+<button class="btn btn-primary">저장</button></form>
+{% endblock %}

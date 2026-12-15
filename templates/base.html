@@ -34,17 +34,48 @@
     <li><a class="dropdown-item" href="{% url 'movement' %}">재고 수불부</a></li>
     {% if perms.inventory.view_returndoc %}<li><a class="dropdown-item" href="{% url 'return_list' %}">반품</a></li>{% endif %}
     {% if perms.inventory.add_stockadjustment %}<li><a class="dropdown-item" href="{% url 'adjust_new' %}">재고 조정</a></li>{% endif %}
+    {% if perms.inventory.view_stocktransfer %}<li><a class="dropdown-item" href="{% url 'transfer_list' %}">창고 이동</a></li>{% endif %}
+    {% if perms.inventory.view_assemblyorder %}<li><a class="dropdown-item" href="{% url 'assembly_list' %}">조립</a></li>{% endif %}
+    {% if perms.inventory.view_bom %}<li><a class="dropdown-item" href="{% url 'bom_list' %}">자재 명세서(BOM)</a></li>{% endif %}
     {% if perms.inventory.view_stockcount %}<li><a class="dropdown-item" href="{% url 'count_list' %}">재고 실사</a></li>{% endif %}
     {% if perms.inventory.add_stockopening and perms.finance.add_partneropeningbalance %}<li><a class="dropdown-item" href="{% url 'opening_upload' %}">기초잔액 올리기</a></li>{% endif %}</ul></li>
    {% endif %}
    <li class="nav-item"><a class="nav-link" href="{% url 'approval_inbox' %}">결재함</a></li>
-   <li class="nav-item"><a class="nav-link" href="{% url 'payslip_list' %}">임금명세서</a></li>
+   <li class="nav-item dropdown"><a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">신청</a>
+    <ul class="dropdown-menu">
+    <li><a class="dropdown-item" href="{% url 'leave_list' %}">휴가</a></li>
+    <li><a class="dropdown-item" href="{% url 'overtime_list' %}">초과 근무</a></li>
+    {% if perms.purchase.view_purchaserequest %}<li><a class="dropdown-item" href="{% url 'request_list' %}">구매 요청</a></li>{% endif %}
+    {% if perms.finance.view_expense %}<li><a class="dropdown-item" href="{% url 'expense_list' %}">지출 결의</a></li>{% endif %}
+    <li><a class="dropdown-item" href="{% url 'payslip_list' %}">임금명세서</a></li>
+    <li><a class="dropdown-item" href="{% url 'delegation_list' %}">결재 위임</a></li>
+    {% if perms.approval.view_approvalrule %}<li><a class="dropdown-item" href="{% url 'rule_list' %}">결재선 규칙</a></li>{% endif %}</ul></li>
+   {% if perms.hr.view_employee %}
+   <li class="nav-item dropdown"><a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">인사·급여</a>
+    <ul class="dropdown-menu">
+    <li><a class="dropdown-item" href="{% url 'employee_list' %}">직원</a></li>
+    {% if perms.accounts.view_department %}<li><a class="dropdown-item" href="{% url 'dept_tree' %}">부서</a></li>{% endif %}
+    {% if perms.hr.view_holiday %}<li><a class="dropdown-item" href="{% url 'holiday_list' %}">휴일 달력</a></li>{% endif %}
+    {% if perms.hr.view_dailyattendance %}<li><a class="dropdown-item" href="{% url 'attendance_month' %}">근태</a></li>{% endif %}
+    {% if perms.hr.view_leavegrant %}<li><a class="dropdown-item" href="{% url 'leave_balance' %}">연차</a></li>{% endif %}
+    {% if perms.payroll.view_payrollrun %}<li><a class="dropdown-item" href="{% url 'payroll_list' %}">급여</a></li>{% endif %}</ul></li>
+   {% endif %}
    {% if perms.finance.view_tradevoucher %}
    <li class="nav-item dropdown"><a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">재무</a>
     <ul class="dropdown-menu"><li><a class="dropdown-item" href="{% url 'voucher_list' %}">거래 전표</a></li>
     <li><a class="dropdown-item" href="{% url 'balance_list' %}">거래처 잔액</a></li>
     {% if perms.finance.add_payment %}<li><a class="dropdown-item" href="{% url 'payment_new' %}">수금·지급 입력</a></li>{% endif %}
     {% if perms.finance.add_periodclose %}<li><a class="dropdown-item" href="{% url 'close_list' %}">월 마감</a></li>{% endif %}</ul></li>
+   {% endif %}
+   {% if perms.accounting.view_journalentry %}
+   <li class="nav-item dropdown"><a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">회계</a>
+    <ul class="dropdown-menu">
+    <li><a class="dropdown-item" href="{% url 'journal_list' %}">분개 전표</a></li>
+    <li><a class="dropdown-item" href="{% url 'trial_balance' %}">시산표</a></li>
+    <li><a class="dropdown-item" href="{% url 'income' %}">손익계산서</a></li>
+    <li><a class="dropdown-item" href="{% url 'position' %}">재무상태표</a></li>
+    <li><a class="dropdown-item" href="{% url 'reconcile' %}">장부 대사</a></li>
+    {% if perms.accounting.add_booksetup %}<li><a class="dropdown-item" href="{% url 'books_open' %}">회계 시작</a></li>{% endif %}</ul></li>
    {% endif %}
   </ul>
   {% if perms.common.view_auditlog %}<a class="nav-link text-light me-3" href="{% url 'audit_list' %}">감사 기록</a>{% endif %}

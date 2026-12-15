@@ -1,7 +1,7 @@
 {% extends 'base.html' %}{% load erp %}
 {% block content %}
 <h4>{{ p.get_kind_display }} {{ p.doc_no }}</h4>
-<p>{{ p.partner.name }} · {{ p.paid_date|date:'Y-m-d' }} · 금액 {{ p.amount|won }}원 · 맞춘 금액 {{ p.allocated|won }}원</p>
+<p>{{ p.partner.name }} · {{ p.paid_date|date:'Y-m-d' }} · 금액 {{ p.amount|won }}원 · 맞춘 금액 {{ p.allocated|won }}원 · 환급 {{ p.refunded|won }}원 · 남은 금액 {{ left|won }}원</p>
 <h6>맞출 전표</h6>
 <form method="post">{% csrf_token %}
 <table class="table table-sm w-auto"><thead><tr><th>전표</th><th>일자</th><th class="num">합계</th><th class="num">남음</th><th>이번에 맞출 금액</th></tr></thead><tbody>
@@ -9,5 +9,8 @@
 <td><input type="number" min="0" class="form-control form-control-sm" name="amt_{{ v.pk }}"></td></tr>{% empty %}<tr><td colspan="5">남은 전표가 없습니다.</td></tr>{% endfor %}</tbody></table>
 <button class="btn btn-primary btn-sm">맞추기</button></form>
 <h6 class="mt-3">맞춘 내역</h6>
-<ul>{% for a in allocations %}<li>{{ a.voucher.doc_no }} {{ a.amount|won }}원</li>{% empty %}<li>없습니다.</li>{% endfor %}</ul>
+<ul>{% for a in allocations %}<li>{{ a.voucher.doc_no }} {{ a.amount|won }}원{% if a.amount > 0 and not a.undone %}
+<form method="post" action="{% url 'alloc_undo' a.pk %}" class="d-inline">{% csrf_token %}<input type="date" name="day" value="{{ today|date:'Y-m-d' }}" aria-label="취소일"><button class="btn btn-sm btn-outline-danger">맞춤 취소</button></form>{% endif %}</li>{% empty %}<li>없습니다.</li>{% endfor %}</ul>
+{% if p.purpose == 'TRADE' and left > 0 and perms.finance.add_payment %}<h6>남은 금액 환급</h6>
+<form method="post" action="{% url 'payment_refund' p.pk %}" class="d-flex gap-2">{% csrf_token %}<input type="date" name="day" value="{{ today|date:'Y-m-d' }}" class="form-control form-control-sm w-auto" aria-label="환급일"><input type="number" min="1" name="amount" value="{{ left }}" class="form-control form-control-sm w-auto" aria-label="환급 금액"><button class="btn btn-sm btn-outline-primary">환급 기록</button></form>{% endif %}
 {% endblock %}

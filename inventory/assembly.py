@@ -17,9 +17,9 @@ from .services import ensure_not_counting, lock_balances, stock_in, stock_out
 
 @transaction.atomic
 def save_bom(product, lines, user):
-    """새 판을 만들고 이전 판은 닫는다. lines: [(자재 품목, 완성품 1개에 드는 수량)]"""
+    """새 버전을 만들고 이전 버전은 닫는다. lines: [(자재 품목, 완성품 1개에 드는 수량)]"""
     from masters.models import Item
-    product = Item.objects.select_for_update().get(pk=product.pk)      # 같은 제품의 판 번호를 줄 세운다
+    product = Item.objects.select_for_update().get(pk=product.pk)      # 같은 제품의 버전 번호를 줄 세운다
     if product.stock_type != 'PRODUCT':
         raise BusinessError(f'{product} 은(는) 제품이 아닙니다. 품목의 재고 종류를 먼저 정하세요.')
     if not lines:

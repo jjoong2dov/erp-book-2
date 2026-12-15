@@ -2,15 +2,24 @@ from django.contrib import admin
 from django.contrib.auth import views as auth
 from django.urls import path
 
+from accounting import views as bv
+from accounts import views as dep
+from approval import rule_views as rv
 from approval import views as av
 from common import audit_views as adv
 from common import upload_views as uv
 from common import views as cv
+from finance import expense_views as ev
 from finance import views as fv
+from hr import time_views as tv
+from hr import views as hv
 from inventory import doc_views as dv
+from inventory import move_views as mvv
 from inventory import views as iv
 from masters import views as mv
+from payroll import run_views as rnv
 from payroll import views as yv
+from purchase import request_views as rqv
 from purchase import views as pv
 from sales import views as sv
 
@@ -75,4 +84,80 @@ urlpatterns = [
     path('payslips/<int:pk>/', yv.payslip, name='payslip'),
     path('payments/new/', fv.payment_new, name='payment_new'),
     path('payments/<int:pk>/', fv.payment_detail, name='payment_detail'),
+
+    # ---- 2권 ----
+    path('depts/', dep.dept_tree, name='dept_tree'),                                       # 4장
+    path('depts/new/', dep.dept_edit, name='dept_new'),
+    path('depts/<int:pk>/', dep.dept_edit, name='dept_edit'),
+    path('employees/', hv.employee_list, name='employee_list'),                            # 5장
+    path('employees/new/', hv.employee_new, name='employee_new'),
+    path('employees/<int:pk>/', hv.employee_detail, name='employee_detail'),
+    path('employees/<int:pk>/move/', hv.employee_move, name='employee_move'),
+    path('employees/<int:pk>/retire/', hv.employee_retire, name='employee_retire'),
+    path('holidays/', hv.holiday_list, name='holiday_list'),
+    path('holidays/new/', hv.holiday_new, name='holiday_new'),
+    path('rules/', rv.rule_list, name='rule_list'),                                        # 7장
+    path('rules/new/', rv.rule_new, name='rule_new'),
+    path('rules/<int:pk>/', rv.rule_detail, name='rule_detail'),
+    path('rules/<int:pk>/stop/', rv.rule_stop, name='rule_stop'),
+    path('rules/approver/', rv.approver_change, name='approver_change'),
+    path('delegations/', rv.delegation_list, name='delegation_list'),
+    path('delegations/new/', rv.delegation_new, name='delegation_new'),
+    path('requests/', rqv.request_list, name='request_list'),                              # 8장
+    path('requests/new/', rqv.request_new, name='request_new'),
+    path('requests/<int:pk>/', rqv.request_detail, name='request_detail'),
+    path('requests/<int:pk>/submit/', rqv.request_submit, name='request_submit'),
+    path('requests/<int:pk>/convert/', rqv.request_convert, name='request_convert'),
+    path('expenses/', ev.expense_list, name='expense_list'),
+    path('expenses/new/', ev.expense_new, name='expense_new'),
+    path('expenses/<int:pk>/', ev.expense_detail, name='expense_detail'),
+    path('expenses/<int:pk>/submit/', ev.expense_submit, name='expense_submit'),
+    path('expenses/<int:pk>/pay/', ev.expense_pay, name='expense_pay'),
+    path('transfers/', mvv.transfer_list, name='transfer_list'),                           # 9장
+    path('transfers/new/', mvv.transfer_new, name='transfer_new'),
+    path('allocations/<int:pk>/undo/', ev.alloc_undo, name='alloc_undo'),                  # 10장
+    path('payments/<int:pk>/refund/', ev.payment_refund, name='payment_refund'),
+    path('books/open/', bv.books_open, name='books_open'),                                 # 11~13장
+    path('books/journal/', bv.journal_list, name='journal_list'),
+    path('books/journal/new/', bv.journal_new, name='journal_new'),
+    path('books/journal/<int:pk>/', bv.journal_detail, name='journal_detail'),
+    path('books/journal/<int:pk>/post/', bv.journal_post, name='journal_post'),
+    path('books/journal/<int:pk>/reverse/', bv.journal_reverse, name='journal_reverse'),
+    path('books/trial/', bv.trial_balance, name='trial_balance'),
+    path('books/income/', bv.income, name='income'),
+    path('books/position/', bv.position, name='position'),
+    path('books/reconcile/', bv.reconcile, name='reconcile'),
+    path('attendance/', tv.attendance_month, name='attendance_month'),                     # 14장
+    path('attendance/compute/', tv.attendance_compute, name='attendance_compute'),
+    path('attendance/punch/', tv.punch_new, name='punch_new'),
+    path('attendance/<int:pk>/', tv.attendance_person, name='attendance_person'),
+    path('overtime/', tv.overtime_list, name='overtime_list'),
+    path('overtime/new/', tv.overtime_new, name='overtime_new'),
+    path('overtime/<int:pk>/', tv.overtime_detail, name='overtime_detail'),
+    path('overtime/<int:pk>/submit/', tv.overtime_submit, name='overtime_submit'),
+    path('leaves/', tv.leave_list, name='leave_list'),                                     # 15장
+    path('leaves/new/', tv.leave_new, name='leave_new'),
+    path('leaves/balance/', tv.leave_balance, name='leave_balance'),
+    path('leaves/grant/', tv.leave_grant, name='leave_grant'),
+    path('leaves/<int:pk>/', tv.leave_detail, name='leave_detail'),
+    path('leaves/<int:pk>/submit/', tv.leave_submit, name='leave_submit'),
+    path('leaves/<int:pk>/cancel/', tv.leave_cancel, name='leave_cancel'),
+    path('payroll/', rnv.payroll_list, name='payroll_list'),                               # 16~17장
+    path('payroll/new/', rnv.payroll_new, name='payroll_new'),
+    path('payroll/pays/', rnv.pay_list, name='pay_list'),
+    path('payroll/pays/new/', rnv.pay_set, name='pay_set'),
+    path('payroll/profile/new/', rnv.profile_set, name='profile_set'),
+    path('payroll/adjust/', rnv.adjust_list, name='adjust_list'),
+    path('payroll/adjust/new/', rnv.pay_adjust, name='pay_adjust'),
+    path('payroll/rules/', rnv.payrule_list, name='payrule_list'),
+    path('payroll/rules/new/', rnv.payrule_new, name='payrule_new'),
+    path('payroll/<int:pk>/', rnv.payroll_detail, name='payroll_detail'),
+    path('payroll/<int:pk>/person/<int:emp>/', rnv.payroll_person, name='payroll_person'),
+    path('payroll/<int:pk>/<str:action>/', rnv.payroll_act, name='payroll_act'),
+    path('boms/', mvv.bom_list, name='bom_list'),                                          # 18장
+    path('boms/new/', mvv.bom_new, name='bom_new'),
+    path('assemblies/', mvv.assembly_list, name='assembly_list'),
+    path('assemblies/new/', mvv.assembly_new, name='assembly_new'),
+    path('assemblies/<int:pk>/', mvv.assembly_detail, name='assembly_detail'),
+    path('assemblies/<int:pk>/<str:action>/', mvv.assembly_act, name='assembly_act'),
 ]

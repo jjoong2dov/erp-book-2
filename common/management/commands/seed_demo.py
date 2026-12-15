@@ -24,15 +24,33 @@ ROLES = {
     '기준정보': ['masters.view_partner', 'masters.change_partner', 'masters.add_partner',
                  'masters.view_item', 'masters.change_item', 'masters.add_item',
                  'masters.view_partnerprice', 'masters.add_partnerprice', 'masters.change_partnerprice'],
+    # ---- 2권 ----
+    '직원': ['purchase.view_purchaserequest', 'purchase.add_purchaserequest', 'finance.view_expense', 'finance.add_expense'],
+    '조립': ['inventory.view_stocktransfer', 'inventory.add_stocktransfer', 'inventory.view_bom', 'inventory.add_bom',
+             'inventory.view_assemblyorder', 'inventory.add_assemblyorder', 'inventory.change_assemblyorder'],
+    '회계': ['accounting.view_journalentry', 'accounting.add_journalentry', 'accounting.change_journalentry',
+             'accounting.add_booksetup'],
+    '인사': ['accounts.view_department', 'accounts.change_department', 'hr.view_employee', 'hr.add_employee',
+             'hr.change_employee', 'hr.view_holiday', 'hr.add_holiday', 'hr.view_dailyattendance',
+             'hr.change_dailyattendance', 'hr.add_punch', 'hr.view_overtimerequest', 'hr.view_leaverequest',
+             'hr.change_leaverequest', 'hr.view_leavegrant', 'hr.add_leavegrant', 'approval.view_approvalrule',
+             'approval.add_approvalrule', 'approval.change_approvalrule', 'approval.change_approvalline'],
+    '급여': ['payroll.view_payrollrun', 'payroll.add_payrollrun', 'payroll.change_payrollrun', 'payroll.view_employeepay',
+             'payroll.add_employeepay', 'payroll.add_payprofile', 'payroll.view_payadjustment',
+             'payroll.add_payadjustment', 'payroll.view_payrule', 'payroll.add_payrule'],
+    '마감 풀기': ['finance.add_periodclose', 'finance.delete_periodclose'],
 }
 # (아이디, 성, 이름, 부서, 역할들, 데이터 범위)
 USERS = [
-    ('kim', '김', '구매', 'BUY', ['구매'], 'DEPT'),
-    ('lee', '이', '팀장', 'BUY', ['구매'], 'DEPT'),
-    ('park', '박', '영업', 'SALES', ['영업'], 'OWN'),
-    ('han', '한', '창고', 'LOGI', ['창고'], 'ALL'),
-    ('choi', '최', '재무', 'FIN', ['재무', '기준정보'], 'ALL'),
+    ('kim', '김', '구매', 'BUY', ['구매', '직원'], 'DEPT'),
+    ('lee', '이', '팀장', 'BUY', ['구매', '직원'], 'DEPT'),
+    ('park', '박', '영업', 'SALES', ['영업', '직원'], 'OWN'),
+    ('han', '한', '창고', 'LOGI', ['창고', '조립', '직원'], 'ALL'),
+    ('choi', '최', '재무', 'FIN', ['재무', '기준정보', '회계', '직원'], 'ALL'),
+    ('seo', '서', '인사', 'HR', ['인사', '급여', '직원'], 'ALL'),        # 2권 5장
+    ('ceo', '오', '대표', 'HQ', ['마감 풀기'], 'ALL'),
 ]
+HEADS = {'HQ': 'ceo', 'BUY': 'lee', 'SALES': 'ceo', 'LOGI': 'ceo', 'FIN': 'ceo', 'HR': 'ceo'}     # 부서장(2권 7장)
 CODES = {
     'UNIT': [('EA', '개'), ('BOX', '상자'), ('PK', '묶음')],
     'POSITION': [('STAFF', '사원'), ('MGR', '팀장'), ('CEO', '대표')],
@@ -58,7 +76,8 @@ class Command(BaseCommand):
             g.permissions.set([Permission.objects.get(content_type__app_label=p.split('.')[0],
                                                       codename=p.split('.')[1]) for p in perms])
         depts = {c: Department.objects.get_or_create(code=c, defaults={'name': n})[0]
-                 for c, n in [('BUY', '구매팀'), ('SALES', '영업팀'), ('LOGI', '물류팀'), ('FIN', '재무팀')]}
+                 for c, n in [('BUY', '구매팀'), ('SALES', '영업팀'), ('LOGI', '물류팀'), ('FIN', '재무팀'),
+                              ('HR', '인사팀'), ('HQ', '본사')]}
         if not User.objects.filter(username='admin').exists():
             User.objects.create_superuser('admin', password=password)
         for un, last, first, d, roles, scope in USERS:
@@ -79,5 +98,33 @@ class Command(BaseCommand):
         for code, name, t in [('V001', '가나문구', 'BUY'), ('V002', '바다제지', 'BUY'),
                               ('C001', '다라상회', 'SELL'), ('C002', '마루오피스', 'SELL'), ('C003', '사슴상사', 'BOTH')]:
             Partner.objects.get_or_create(code=code, defaults=dict(name=name, type=t))
+        self.book2(depts)
         if kw.get('verbosity', 1):
             self.stdout.write(self.style.SUCCESS('예제 데이터를 넣었습니다.'))
+
+    def book2(self, depts):
+        """2권: 부서 트리·부서장, 결재선 규칙, 직원. 이미 있으면 건드리지 않는다."""
+        import datetime as dt
+
+        from approval.models import ApprovalRule
+        from approval.services import add_rule
+        from hr.models import Employee, WorkSchedule
+        from hr.services import hire
+        users = {u.username: u for u in User.objects.all()}
+        for code, d in depts.items():
+            if d.head_id is None:
+                d.head = users[HEADS[code]]
+                d.parent = None if code == 'HQ' else depts['HQ']
+                d.save(update_fields=['head', 'parent'])
+        if not ApprovalRule.objects.exists():
+            for kind in ('PR', 'EX'):
+                add_rule(kind, 0, 500_000, '50만 원 미만: 부서장', [('TEAM_HEAD', None)])
+                add_rule(kind, 500_000, None, '50만 원 이상: 부서장과 대표', [('TEAM_HEAD', None), ('USER', users['ceo'])])
+            for kind, name in (('OT', '초과 근무'), ('LV', '휴가')):
+                add_rule(kind, 0, None, f'{name}: 부서장', [('TEAM_HEAD', None)])
+        sch, _ = WorkSchedule.objects.get_or_create(code='NORMAL', defaults=dict(
+            name='통상 근무', start_time=dt.time(9), end_time=dt.time(18), break_minutes=60))
+        if not Employee.objects.exists():
+            for n, un in enumerate(['lee', 'kim', 'park', 'han', 'choi', 'seo'], 1):
+                u = users[un]
+                hire(f'E{n:03}', f'{u.last_name}{u.first_name}', u.department, dt.date(2026, 1, 5), sch, users['admin'], user=u)

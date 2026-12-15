@@ -106,10 +106,15 @@ def recall(doc_id, user):
     return doc
 
 
+def owners_for(user):
+    """오늘 user 가 대신 결재할 수 있는 사람들의 id."""
+    return list(Delegation.objects.filter(delegate=user, period__contains=timezone.localdate())
+                .values_list('owner_id', flat=True))
+
+
 def inbox(user):
     """받은 결재: 내 차례인 진행 중 문서 + 오늘 내가 대결하는 사람의 차례인 문서."""
-    owners = list(Delegation.objects.filter(delegate=user, period__contains=timezone.localdate())
-                  .values_list('owner_id', flat=True))
+    owners = owners_for(user)
     return [l.doc for l in ApprovalLine.objects.select_related('doc').filter(
         approver_id__in=[user.pk] + owners, status='WAITING', doc__status='IN_PROGRESS').order_by('doc_id')
         if l.doc.current_step == l.step]
@@ -146,6 +151,8 @@ def resolve_line(kind_code, target, drafter):
     for s in rule.steps.all():
         if s.who == 'TEAM_HEAD':
             who = dept.head if dept else None
+            if who and who.pk == drafter.pk:             # 부서장 본인이 올리면 위 부서장이 본다
+                who = _head_above(dept)
         elif s.who == 'UPPER_HEAD':
             who = _head_above(dept)
         else:

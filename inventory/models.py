@@ -185,7 +185,7 @@ class TransferLine(models.Model):
 # ---- 2권 18장: 조립 ----
 
 class Bom(Stamped):
-    """자재 명세서(한 단계). 고치지 않고 새 판을 만든다: 이미 만든 조립 지시가 어느 구성이었는지 남아야 한다."""
+    """자재 명세서(한 단계). 고치지 않고 새 버전을 만든다: 이미 만든 조립 지시가 어느 구성이었는지 남아야 한다."""
     product = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='boms')
     version = models.PositiveSmallIntegerField()
     is_active = models.BooleanField(default=True, db_default=True)

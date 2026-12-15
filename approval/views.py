@@ -8,13 +8,16 @@ from common.services import BusinessError
 
 from . import services as ap
 from .models import ApprovalDoc, Attachment
+from .registry import kind_of
 
 
 def _visible(user):
-    """결재 문서는 올린 사람과 결재선에 있는 사람만 본다."""
+    """결재 문서는 올린 사람, 결재선에 있는 사람, 참조자만 본다(2권 7장: 대결 중이거나 대결로 처리한 사람도)."""
     if user.is_superuser:
         return ApprovalDoc.objects.all()
-    return ApprovalDoc.objects.filter(Q(drafter=user) | Q(lines__approver=user)).distinct()
+    return ApprovalDoc.objects.filter(
+        Q(drafter=user) | Q(lines__approver=user) | Q(lines__acted_by=user) | Q(ccs__user=user) |
+        Q(status='IN_PROGRESS', lines__status='WAITING', lines__approver__in=ap.owners_for(user))).distinct()
 
 
 @login_required
@@ -26,13 +29,18 @@ def inbox(request):
                   dict(todo=ap.inbox(request.user), sent=sent, done=done))
 
 
+def _facts(doc):
+    k = kind_of(doc.kind)
+    return k.facts(k.get(ap.target_id(doc)))
+
+
 @login_required
 def detail(request, pk):
     doc = get_object_or_404(_visible(request.user), pk=pk)
     my_turn = (doc.status == 'IN_PROGRESS' and
-               doc.lines.filter(step=doc.current_step, approver=request.user).exists())
+               doc.lines.filter(step=doc.current_step, approver__in=[request.user.pk, *ap.owners_for(request.user)]).exists())
     return render(request, 'erp/approval_detail.html', dict(
-        doc=doc, po=doc.order, lines=doc.lines.select_related('approver'),
+        doc=doc, po=doc.order, facts=_facts(doc), lines=doc.lines.select_related('approver', 'acted_by'),
         history=doc.history.select_related('actor').order_by('id'), my_turn=my_turn))
 
 

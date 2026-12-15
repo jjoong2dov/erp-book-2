@@ -70,8 +70,13 @@ def payment_detail(request, pk):
                     fs.allocate(p.pk, v.pk, a, request.user)
         messages.success(request, '맞췄습니다.')
         return redirect('payment_detail', pk)
-    return render(request, 'erp/payment_detail.html', dict(p=p, vouchers=_open_vouchers(p),
-                  allocations=p.allocations.select_related('voucher')))
+    undone = set(p.allocations.filter(amount__lt=0).values_list('reverses_id', flat=True))
+    allocations = list(p.allocations.select_related('voucher').order_by('id'))
+    for a in allocations:
+        a.undone = a.pk in undone
+    return render(request, 'erp/payment_detail.html', dict(
+        p=p, vouchers=_open_vouchers(p) if p.purpose == 'TRADE' else [], allocations=allocations,
+        left=p.amount - p.allocated - p.refunded, today=dt.date.today()))
 
 
 def _open_vouchers(p):
@@ -84,6 +89,10 @@ def _open_vouchers(p):
 def close_list(request):
     if request.method == 'POST':
         ym = request.POST.get('yyyymm', '').replace('-', '')
+        if request.POST.get('reopen'):                  # 2권 13장: 마감 풀기(권한·순서는 서비스가 검사)
+            fs.reopen_period(ym, request.user, request.POST['reopen'], request.POST.get('reason', '').strip())
+            messages.success(request, f'{ym[:4]}-{ym[4:]} 마감을 풀었습니다. 고친 뒤 다시 마감하세요.')
+            return redirect('close_list')
         if len(ym) != 6 or not ym.isdigit():
             messages.error(request, '마감할 달을 고르세요.')
         else:

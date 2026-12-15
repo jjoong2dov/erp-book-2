@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 mb-2"><h4 class="me-auto">{{ title }}</h4>
+{% if month %}<form class="d-flex gap-1"><input type="month" class="form-control form-control-sm" name="m" value="{{ month }}" aria-label="달"><button class="btn btn-sm btn-outline-secondary">보기</button></form>{% endif %}
+{% for label, url in links %}<a class="btn btn-sm btn-outline-secondary" href="{{ url }}">{{ label }}</a>{% endfor %}
+{% if new %}<a class="btn btn-sm btn-primary" href="{{ new.1 }}">{{ new.0 }}</a>{% endif %}</div>
+{% if note %}<p class="text-muted small">{{ note }}</p>{% endif %}
+<table class="table table-sm table-hover"><thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>
+{% for r in rows %}<tr>{% for c in r %}{% include 'erp/v2_cell.html' %}{% endfor %}</tr>
+{% empty %}<tr><td colspan="{{ headers|length }}">없습니다.</td></tr>{% endfor %}</tbody></table>
+{% endblock %}

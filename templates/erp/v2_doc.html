@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block content %}
+<h4>{{ title }}{% if badge %} <span class="badge bg-secondary">{{ badge }}</span>{% endif %}</h4>
+{% if month %}<form class="d-flex gap-1 mb-2"><input type="month" class="form-control form-control-sm w-auto" name="m" value="{{ month }}" aria-label="달"><button class="btn btn-sm btn-outline-secondary">보기</button></form>{% endif %}
+{% if note %}<p class="text-muted small">{{ note }}</p>{% endif %}
+{% if facts %}<table class="table table-sm w-auto"><tbody>{% for k, c in facts %}<tr><th>{{ k }}</th>{% include 'erp/v2_cell.html' %}</tr>{% endfor %}</tbody></table>{% endif %}
+{% for t, heads, rows in tables %}<h6 class="mt-3">{{ t }}</h6>
+<table class="table table-sm"><thead><tr>{% for h in heads %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>
+{% for r in rows %}<tr>{% for c in r %}{% include 'erp/v2_cell.html' %}{% endfor %}</tr>{% empty %}<tr><td colspan="{{ heads|length }}">없습니다.</td></tr>{% endfor %}</tbody></table>{% endfor %}
+{% for a in actions %}<form method="post" action="{{ a.url }}" class="d-flex flex-wrap gap-2 align-items-center mb-2">{% csrf_token %}
+{% for name, label, kind, value in a.fields %}<label class="small">{{ label }}</label><input type="{{ kind }}" name="{{ name }}" value="{{ value }}" class="form-control form-control-sm w-auto" aria-label="{{ label }}">{% endfor %}
+<button class="btn btn-sm btn-{{ a.style|default:'primary' }}">{{ a.label }}</button></form>{% endfor %}
+{% endblock %}

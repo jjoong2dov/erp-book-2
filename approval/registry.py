@@ -19,6 +19,7 @@ class Kind:
     rejected: Callable       # (id, user)
     recalled: Callable       # (id, user)
     amount: Callable = lambda t: 0   # (대상) -> 결재선 규칙을 고를 금액
+    facts: Callable = lambda t: []   # (대상) -> 결재 화면에 보일 [(이름, 값)]
 
 
 KINDS = {}

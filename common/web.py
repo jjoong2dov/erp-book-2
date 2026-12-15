@@ -28,11 +28,11 @@ def scoped(qs, user):
     return qs.filter(created_by=user)
 
 
-def guarded(perm):
-    """로그인 + 기능 권한 + 업무 오류 처리를 한 번에."""
+def guarded(perm=None):
+    """로그인 + 기능 권한 + 업무 오류 처리를 한 번에. perm 을 비우면 로그인만(2권 14장: 내 휴가처럼 모두 쓰는 화면)."""
     def deco(view):
         @login_required
-        @permission_required(perm, raise_exception=True)
+        @permission_required(perm or (), raise_exception=True)
         @wraps(view)
         def inner(request, *a, **kw):
             try:
