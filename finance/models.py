@@ -49,11 +49,18 @@ class Payment(Stamped):
     # 2권 8장: 거래 대금(TRADE)인가, 지출 결의로 나간 돈(EXPENSE)인가.
     # 지출은 매입 전표에 맞추는 돈이 아니므로 거래처 잔액·선지급(10장) 계산에서 빠져야 한다.
     purpose = models.CharField(max_length=8, default='TRADE', db_default='TRADE')
+    # 2권 10장: 남은 선입금·선지급을 돌려준 금액, 그리고 돌려준 돈이면 원래 결제
+    refunded = models.BigIntegerField(default=0, db_default=0)
+    refund_of = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True, related_name='refunds')
 
     class Meta:
         constraints = [
-            models.CheckConstraint(condition=Q(purpose='TRADE') | Q(purpose='EXPENSE', kind='OUT', allocated=0),
+            models.CheckConstraint(condition=Q(purpose='TRADE', refund_of__isnull=True) |
+                                   Q(purpose='EXPENSE', kind='OUT', allocated=0, refunded=0, refund_of__isnull=True) |
+                                   Q(purpose='REFUND', allocated=0, refunded=0, refund_of__isnull=False),
                                    name='ck_payment_purpose'),
+            models.CheckConstraint(condition=Q(refunded__gte=0) & Q(refunded__lte=F('amount') - F('allocated')),
+                                   name='ck_payment_refunded'),
             models.CheckConstraint(condition=Q(amount__gt=0), name='ck_payment_amount'),
             models.CheckConstraint(condition=Q(allocated__gte=0) & Q(allocated__lte=F('amount')),
                                    name='ck_payment_allocated'),
@@ -65,9 +72,14 @@ class PaymentAllocation(models.Model):
     payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name='allocations')
     voucher = models.ForeignKey(TradeVoucher, on_delete=models.PROTECT, related_name='allocations')
     amount = models.BigIntegerField()
+    # 2권 10장: 배분한 날(마감 검사에 쓴다)과, 배분 취소 줄이면 취소한 원래 줄
+    alloc_date = models.DateField(null=True, blank=True)
+    reverses = models.OneToOneField('self', on_delete=models.PROTECT, null=True, blank=True, related_name='reversal')
 
     class Meta:
-        constraints = [models.CheckConstraint(condition=Q(amount__gt=0), name='ck_alloc_amount')]
+        # 배분은 고치지 않는다. 취소는 같은 금액의 음수 줄(reverses 로 원래 줄을 가리킴)을 하나 더 넣는다.
+        constraints = [models.CheckConstraint(condition=Q(amount__gt=0, reverses__isnull=True) |
+                                              Q(amount__lt=0, reverses__isnull=False), name='ck_alloc_amount')]
 
 
 class PartnerOpeningBalance(Stamped):

@@ -41,20 +41,27 @@ def record_payment(kind, partner, day, amount, user, method_code='BANK', memo=''
 
 
 @transaction.atomic
-def allocate(payment_id, voucher_id, amount, user):
-    """수금·지급을 전표에 맞춘다. 남은 금액보다 많이 맞출 수 없다."""
+def allocate(payment_id, voucher_id, amount, user, day=None):
+    """수금·지급을 전표에 맞춘다. 남은 금액보다 많이 맞출 수 없다.
+    day: 배분한 날(2권 10장). 비우면 결제일. 마감한 달에는 배분하지 않는다."""
     p = Payment.objects.select_for_update().get(pk=payment_id)
     v = TradeVoucher.objects.select_for_update().get(pk=voucher_id)
+    day = day or p.paid_date
+    if day != p.paid_date:            # 1권처럼 결제하는 날 배분하면 record_payment 가 이미 검사했다
+        ensure_period_open(day)
+    if p.purpose != 'TRADE':
+        raise BusinessError('거래 대금이 아닌 결제는 전표에 맞출 수 없습니다.')
     want = 'SALES' if p.kind == 'IN' else 'PURCHASE'
     if v.kind != want or v.partner_id != p.partner_id:
         raise BusinessError('거래처나 종류가 맞지 않는 전표입니다.')
     if v.total <= 0:
         raise BusinessError('반품 전표에는 맞출 수 없습니다. 원래 전표와 상계하세요.')
-    if amount <= 0 or amount > p.amount - p.allocated:
-        raise BusinessError(f'남은 결제 금액({p.amount - p.allocated:,}원)을 넘습니다.')
+    left = p.amount - p.allocated - p.refunded
+    if amount <= 0 or amount > left:
+        raise BusinessError(f'남은 결제 금액({left:,}원)을 넘습니다.')
     if amount > v.total - v.paid:
         raise BusinessError(f'전표의 남은 금액({v.total - v.paid:,}원)을 넘습니다.')
-    PaymentAllocation.objects.create(payment=p, voucher=v, amount=amount)
+    PaymentAllocation.objects.create(payment=p, voucher=v, amount=amount, alloc_date=day)
     p.allocated += amount
     p.save(update_fields=['allocated'])
     v.paid += amount
@@ -67,10 +74,13 @@ def partner_balance(partner):
     def s(qs, f):
         return qs.aggregate(x=Sum(f))['x'] or 0
     ob = {o.kind: o.amount for o in PartnerOpeningBalance.objects.filter(partner=partner)}
+    # 2권 10장: 거래 대금(TRADE)만 빼고, 선입금을 돌려준 돈(REFUND)은 다시 더한다
     recv = (ob.get('RECV', 0) + s(TradeVoucher.objects.filter(partner=partner, kind='SALES'), 'total')
-            - s(Payment.objects.filter(partner=partner, kind='IN'), 'amount'))
+            - s(Payment.objects.filter(partner=partner, kind='IN', purpose='TRADE'), 'amount')
+            + s(Payment.objects.filter(partner=partner, kind='OUT', purpose='REFUND'), 'amount'))
     pay = (ob.get('PAY', 0) + s(TradeVoucher.objects.filter(partner=partner, kind='PURCHASE'), 'total')
-           - s(Payment.objects.filter(partner=partner, kind='OUT', purpose='TRADE'), 'amount'))
+           - s(Payment.objects.filter(partner=partner, kind='OUT', purpose='TRADE'), 'amount')
+           + s(Payment.objects.filter(partner=partner, kind='IN', purpose='REFUND'), 'amount'))
     return {'receivable': recv, 'payable': pay}
 
 
@@ -144,3 +154,53 @@ def pay_expense(pk, day, user, method_code='BANK'):
     e.save(update_fields=['payment', 'status', 'updated_by', 'updated_at'])
     audit(user, 'PAYMENT', p, after={'expense': e.doc_no, 'amount': e.amount})
     return p
+
+
+# ---- 2권 10장: 선입금·선지급 ----
+
+def advances(partner):
+    """아직 전표에 맞추지 않은 거래 대금(선입금·선지급)."""
+    def left(kind):
+        return sum(p.amount - p.allocated - p.refunded
+                   for p in Payment.objects.filter(partner=partner, kind=kind, purpose='TRADE'))
+    return {'received': left('IN'), 'paid': left('OUT')}
+
+
+@transaction.atomic
+def unallocate(alloc_id, day, user):
+    """배분 취소: 원래 줄은 그대로 두고 음수 줄을 더한다. 마감한 달이면 거부."""
+    ensure_period_open(day)
+    a = PaymentAllocation.objects.select_related('payment').get(pk=alloc_id)
+    p = Payment.objects.select_for_update().get(pk=a.payment_id)      # 결제 → 전표 순서(allocate 와 같게)
+    v = TradeVoucher.objects.select_for_update().get(pk=a.voucher_id)
+    if a.amount < 0:
+        raise BusinessError('취소 줄은 다시 취소할 수 없습니다.')
+    if PaymentAllocation.objects.filter(reverses=a).exists():
+        raise BusinessError('이미 취소한 배분입니다.')
+    PaymentAllocation.objects.create(payment=p, voucher=v, amount=-a.amount, alloc_date=day, reverses=a)
+    p.allocated -= a.amount
+    p.save(update_fields=['allocated'])
+    v.paid -= a.amount
+    v.save(update_fields=['paid'])
+    audit(user, 'UNALLOCATE', p, after={'voucher': v.pk, 'amount': -a.amount})
+    return v
+
+
+@transaction.atomic
+def refund(payment_id, amount, day, user, method_code='BANK'):
+    """남은 선입금을 고객에게 돌려주거나(OUT), 남은 선지급을 매입처에서 돌려받는다(IN)."""
+    ensure_period_open(day)
+    p = Payment.objects.select_for_update().get(pk=payment_id)
+    if p.purpose != 'TRADE':
+        raise BusinessError('거래 대금만 환급할 수 있습니다.')
+    left = p.amount - p.allocated - p.refunded
+    if amount <= 0 or amount > left:
+        raise BusinessError(f'돌려줄 수 있는 금액({left:,}원)을 넘습니다.')
+    r = Payment.objects.create(doc_no=next_doc_no('PY', day), kind='OUT' if p.kind == 'IN' else 'IN',
+                               partner=p.partner, paid_date=day, amount=amount, method_code=method_code,
+                               memo=f'{p.doc_no} 환급', purpose='REFUND', refund_of=p,
+                               created_by=user, updated_by=user)
+    p.refunded += amount
+    p.save(update_fields=['refunded'])
+    audit(user, 'REFUND', r, after={'of': p.doc_no, 'amount': amount})
+    return r
