@@ -161,13 +161,18 @@ def month_summary(emp, yyyymm):
 def punch(emp, at, kind, by=None, reason=''):
     """출퇴근 기록 넣기. 손으로 넣으면 사유가 꼭 있어야 하고(DB CHECK), 감사 기록을 남긴다."""
     from finance.services import ensure_period_open
-    ensure_period_open(timezone.localtime(at).date(), 'ATTEND')
+    day = timezone.localtime(at).date()
+    eve = day - dt.timedelta(1)
+    ensure_period_open(day, 'ATTEND')
+    before = _presence(emp, eve)
     p = Punch.objects.create(employee=emp, at=at, kind=kind, source='MANUAL' if by else 'DEVICE',
                              reason=reason, created_by=by)
     if by:
         audit(by, 'PUNCH', emp, after={'at': at.isoformat(), 'kind': kind, 'reason': reason})
-    _refresh(emp, timezone.localtime(at).date() - dt.timedelta(1))      # 밤샘 퇴근이면 전날 근태가 바뀐다
-    _refresh(emp, timezone.localtime(at).date())
+    if _presence(emp, eve) != before:                 # 밤샘 퇴근이면 전날 근태가 바뀐다
+        ensure_period_open(eve, 'ATTEND')             # 전날이 마감한 달이면 넣지 않는다(기록만 남고 급여에서 빠지는 일이 없게)
+        _refresh(emp, eve)
+    _refresh(emp, day)
     return p
 
 
@@ -181,6 +186,7 @@ def _refresh(emp, day):
 
 def check_before_close(yyyymm):
     """근태 마감 직전: 재직자의 근무일이 모두 계산돼 있어야 하고, 계산된 날과 승인된 초과 근무가 있는 날은 원기록에서 다시 계산한다."""
+    from .leave import request_days
     y, m = int(yyyymm[:4]), int(yyyymm[4:])
     first = dt.date(y, m, 1)
     last = (first + dt.timedelta(31)).replace(day=1) - dt.timedelta(1)
@@ -190,6 +196,9 @@ def check_before_close(yyyymm):
         missing = [d for d in hs.workdays(emp, first, last) if d not in have]
         if missing:
             raise BusinessError(f'{emp.name} {missing[0]} 근태가 계산되지 않았습니다. 계산한 뒤 마감하세요.')
+        for r in LeaveRequest.objects.filter(employee=emp, status='APPROVED', start_date__lte=last, end_date__gte=first):
+            if request_days(emp, r.start_date, r.end_date, r.unit) != r.days:
+                raise BusinessError(f'{emp.name} 의 휴가 {r.doc_no} 는 승인한 뒤 휴일이나 휴직이 바뀌었습니다. 취소하고 다시 신청하세요.')
         # 휴일은 저장된 줄이 없을 수 있다. 승인된 휴일 근무가 빠진 채 마감되지 않게 함께 계산한다
         asked = OvertimeRequest.objects.filter(employee=emp, status='APPROVED', work_date__range=(first, last))
         for d in sorted({*have, *asked.values_list('work_date', flat=True)}):

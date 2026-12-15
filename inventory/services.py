@@ -76,12 +76,22 @@ def stock_out(balance, qty, source_type, source_line_id, user, moved_at=None, un
     return unit_cost, amount
 
 
-def post_openings(user):
+def post_openings(user, only=None):
     """기초 재고 반영. 아직 반영하지 않은 기초 재고를 원장에 한 줄씩 넣는다.
+    only: 반영할 기초 재고의 id 목록(2권 19장 업로드는 그 파일의 것만). 비우면 모두.
     트랜잭션 안에서 부른다(관리 명령 post_openings 참고)."""
+    from accounting.services import book_start
+    from finance.services import ensure_period_open
+
     from .models import StockOpening
-    rows = list(StockOpening.objects.select_for_update().filter(posted=False).order_by('pk'))
+    ensure_period_open(timezone.localdate())          # 2권 11장: 회계 전환과 줄을 선다. 잠근 뒤에 전환했는지 본다
+    if book_start() is not None:
+        raise BusinessError('회계를 시작한 뒤에는 기초 재고를 넣을 수 없습니다. 재고 조정을 쓰세요.')
+    rows = StockOpening.objects.select_for_update().filter(posted=False)
+    rows = list((rows if only is None else rows.filter(pk__in=only)).order_by('pk'))
     balances = lock_balances([(o.item_id, o.warehouse_id) for o in rows])
+    for wh in sorted({o.warehouse_id for o in rows}):
+        ensure_not_counting(wh)
     for o in rows:
         b = balances[(o.item_id, o.warehouse_id)]
         if StockLedger.objects.filter(item_id=o.item_id, warehouse_id=o.warehouse_id).exists():

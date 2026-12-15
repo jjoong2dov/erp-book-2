@@ -80,7 +80,7 @@ def _number(text, name, places, errors):
 
 def validate(rows, user):
     """줄마다 해석한 값과 문제 목록을 붙여 돌려준다. DB 는 바꾸지 않는다. 맡은 창고가 정해진 사람은 그 창고만."""
-    from finance.models import PartnerOpeningBalance
+    from finance.models import PartnerOpeningBalance, Payment, TradeVoucher
     from inventory.models import StockLedger, StockOpening
     from masters.models import Item, Partner, Warehouse
     items = {i.code: i for i in Item.objects.all()}
@@ -89,6 +89,8 @@ def validate(rows, user):
     traded = set(StockLedger.objects.values_list('item_id', 'warehouse_id').distinct()) | set(
         StockOpening.objects.values_list('item_id', 'warehouse_id'))
     opened = set(PartnerOpeningBalance.objects.values_list('partner_id', 'kind'))
+    dealt = set(TradeVoucher.objects.values_list('partner_id', 'kind').distinct()) | {
+        (p, 'SALES' if k == 'IN' else 'PURCHASE') for p, k in Payment.objects.filter(purpose='TRADE').values_list('partner_id', 'kind').distinct()}
     seen, out = {}, []
     for r in rows:
         kind_t, code, wh, qty_t, cost_t, amt_t = r['cells']
@@ -125,6 +127,8 @@ def validate(rows, user):
                 key = (kind, p.pk)
                 if (p.pk, kind) in opened:
                     e.append('이미 기초잔액이 있는 거래처입니다')
+                if (p.pk, 'SALES' if kind == 'RECV' else 'PURCHASE') in dealt:
+                    e.append('이 ERP 에 이미 거래가 있는 거래처입니다. 지금 잔액을 기초잔액으로 넣으면 두 번 셉니다')
                 v = dict(partner=p, amount=amt, name=str(p))
         if key:
             if key in seen:
@@ -172,15 +176,17 @@ def confirm_upload(batch_id, user):
             bad = [c for c in checked if c['errors']]
             if bad:
                 raise BusinessError(f'문제가 있는 줄이 {len(bad)}개 있어 확정하지 않았습니다(첫 줄: {bad[0]["no"]}번째 줄).')
+            stock = []
             who = dict(created_by=user, updated_by=user)
             for c in checked:
                 if c['kind'] == 'STOCK':
-                    StockOpening.objects.create(item=c['item'], warehouse=c['warehouse'], qty=int(c['qty']),
-                                                unit_cost=c['cost'], **who)
+                    stock.append(StockOpening.objects.create(item=c['item'], warehouse=c['warehouse'], qty=int(c['qty']),
+                                                             unit_cost=c['cost'], **who).pk)
                 else:
                     PartnerOpeningBalance.objects.create(partner=c['partner'], kind=c['kind'],
                                                          amount=int(c['amount']), as_of=b.as_of, **who)
-            post_openings(user)
+            if stock:
+                post_openings(user, only=stock)   # 이 파일의 것만. 다른 사람이 넣어 둔 다른 창고의 것은 건드리지 않는다
             b.status, b.confirmed_at = 'CONFIRMED', timezone.now()
             b.save(update_fields=['status', 'confirmed_at'])
             audit(user, 'UPLOAD', b, after={'file': b.file_name, 'sha256': b.sha256, 'rows': len(checked)})

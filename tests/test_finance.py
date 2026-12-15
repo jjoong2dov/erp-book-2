@@ -56,6 +56,14 @@ class FinanceTest(FlowMixin, TestCase):
         self.assertEqual((rv.supply_amount, rv.vat, rv.total), (-1000, -100, -1100))
         self.assertEqual(fs.partner_balance(self.f['seller'])['receivable'], 3300)
 
+    def test_open_count_blocks_close(self):
+        self.buy(10, 500)
+        c = ds.open_count(self.f['wh'], D, self.f['u1'])
+        with self.assertRaisesMessage(BusinessError, '진행 중인 재고 실사'):
+            fs.close_period('202703', self.f['u1'])
+        ds.cancel_count(c.pk, self.f['u1'])
+        fs.close_period('202703', self.f['u1'])
+
     def test_closed_period_blocks(self):
         self.buy(10, 500)
         fs.close_period('202703', self.f['u1'])
@@ -64,10 +72,8 @@ class FinanceTest(FlowMixin, TestCase):
             ss.confirm_shipment(s.pk, self.f['u1'])
         with self.assertRaisesMessage(BusinessError, '마감된 기간'):
             fs.record_payment('IN', self.f['seller'], dt.date(2027, 2, 28), 100, self.f['u1'])
-        c = ds.open_count(self.f['wh'], D, self.f['u1'])       # 실사 확정도 마감된 달에는 안 된다
-        c.lines.update(counted_qty=9)
-        with self.assertRaisesMessage(BusinessError, '마감된 기간'):
-            ds.confirm_count(c.pk, self.f['u1'])
+        with self.assertRaisesMessage(BusinessError, '마감된 기간'):        # 마감된 달의 실사는 시작도 못 한다
+            ds.open_count(self.f['wh'], D, self.f['u1'])
         for bad in ('202713', '000001', '２０２７01'):
             with self.assertRaisesMessage(BusinessError, '올바르지'):
                 fs.close_period(bad, self.f['u1'])

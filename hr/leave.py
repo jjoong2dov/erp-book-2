@@ -8,7 +8,9 @@
 - 휴직 기간이 낀 해의 출근율은 사유에 따라 다르게 본다 → 이 코드는 휴직이 낀 기간을 자동 판정하지 않고 멈춘다.
 법이 바뀌거나 해석이 다른 경우가 있으므로 실제 적용 전에 고용노동부 안내·노무 전문가 확인이 필요하다.
 """
+import calendar
 import datetime as dt
+import re
 from decimal import Decimal
 
 from django.db import transaction
@@ -20,18 +22,20 @@ from . import services as hs
 from .models import DailyAttendance, Employee, LeaveGrant, LeaveRequest, LeaveUse
 
 
+AUTO = re.compile(r'(\d+)(개월 개근|년 근무)')       # grant_until 이 적는 메모
+
+
 def add_months(d, n):
+    """d 에서 n 달이 지난 날. 그 달에 같은 날짜가 없으면 말일까지가 그 기간이라(민법 제160조 제3항) 다음 달 1일이 된다.
+    1월 31일 입사자의 첫 달은 2월 28일까지고, 연차는 3월 1일에 생긴다."""
     y, m = divmod(d.month - 1 + n, 12)
     y, m = d.year + y, m + 1
-    import calendar
-    return dt.date(y, m, min(d.day, calendar.monthrange(y, m)[1]))
+    last = calendar.monthrange(y, m)[1]
+    return dt.date(y, m, d.day) if d.day <= last else dt.date(y, m, last) + dt.timedelta(1)
 
 
 def add_years(d, n):
-    try:
-        return d.replace(year=d.year + n)
-    except ValueError:            # 2월 29일
-        return d.replace(year=d.year + n, day=28)
+    return add_months(d, 12 * n)
 
 
 def annual_days(years_done):
@@ -114,10 +118,31 @@ def grant_until(emp, today):
     return made
 
 
+def stale_grants(emp):
+    """자동으로 만든 뒤 근태가 바뀌어 지금 다시 세면 생기지 않을 연차: [(발생분, 이유)]. 쓴 뒤일 수 있어 지우지 않고 알리기만 한다."""
+    out = []
+    for g in LeaveGrant.objects.filter(employee=emp).order_by('grant_date'):
+        m = AUTO.fullmatch(g.note)
+        if not m:
+            continue                                  # 사람이 판정한 것
+        n = int(m.group(1))
+        start = add_months(emp.hire_date, n - 1) if g.kind == 'MONTHLY' else add_years(emp.hire_date, n - 1)
+        try:
+            work, present = _attendance(emp, start, g.grant_date)
+        except BusinessError as e:
+            out.append((g, str(e)))
+            continue
+        need = 100 if g.kind == 'MONTHLY' else 80
+        if _has_absence(emp, start, g.grant_date) or present * 100 < work * need:
+            out.append((g, f'근무일 {work}일 중 {present}일 출근'))
+    return out
+
+
 @transaction.atomic
 def judge_grant(emp, kind, grant_date, days, note, user):
     """자동으로 판정하지 않은 기간을 사람이 판정해 넣는다. 안 생긴다고 판정했으면 0일로 남긴다."""
     emp = Employee.objects.select_for_update().get(pk=emp.pk)
+    days = Decimal(days)
     if not note:
         raise BusinessError('판정한 이유를 적어 주세요.')
     months = {add_months(emp.hire_date, k) for k in range(1, 12)}
@@ -126,8 +151,18 @@ def judge_grant(emp, kind, grant_date, days, note, user):
         raise BusinessError(f'{emp.name} 의 연차가 생기는 날이 아닙니다. 입사일 {emp.hire_date} 에서 세어 고르세요.')
     if not hs.employed_on(emp, grant_date):
         raise BusinessError('재직 중이 아닌 날입니다.')
-    if LeaveGrant.objects.filter(employee=emp, kind=kind, grant_date=grant_date).exists():
-        raise BusinessError('그날 생긴 연차가 이미 있습니다.')
+    g = LeaveGrant.objects.filter(employee=emp, kind=kind, grant_date=grant_date).first()
+    if g:
+        # 자동으로 만든 뒤 근태가 바뀐 것(stale_grants)만 사람이 고쳐 적는다. 이미 쓴 날보다 줄일 수는 없다
+        if g not in [x for x, _ in stale_grants(emp)]:
+            raise BusinessError('그날 생긴 연차가 이미 있습니다.')
+        used = g.uses.aggregate(s=Sum('days'))['s'] or 0
+        if days < used:
+            raise BusinessError(f'이미 {used}일을 썼습니다. 쓴 휴가부터 취소하거나 {used}일 이상으로 적으세요.')
+        before, g.days, g.note = str(g.days), days, note
+        g.save(update_fields=['days', 'note'])
+        audit(user, 'LEAVE_JUDGE', g, before={'days': before}, after={'employee': emp.emp_no, 'grant_date': str(grant_date), 'days': str(days)})
+        return g
     expire = add_years(emp.hire_date, 1) if kind == 'MONTHLY' else add_years(grant_date, 1)
     g = LeaveGrant.objects.create(employee=emp, kind=kind, grant_date=grant_date, expire_date=expire, days=days, note=note)
     audit(user, 'LEAVE_JUDGE', g, after={'employee': emp.emp_no, 'grant_date': str(grant_date), 'days': str(days)})
@@ -143,7 +178,7 @@ def balance(emp, on_day):
     return total
 
 
-def _request_days(emp, start, end, unit):
+def request_days(emp, start, end, unit):
     if unit in ('AM', 'PM'):
         if start != end:
             raise BusinessError('반차는 하루만 신청합니다.')
@@ -153,7 +188,7 @@ def _request_days(emp, start, end, unit):
 
 @transaction.atomic
 def request_leave(emp, start, end, unit, reason, user):
-    days = _request_days(emp, start, end, unit)
+    days = request_days(emp, start, end, unit)
     if days <= 0:
         raise BusinessError('그 기간에 근무일이 없습니다.')
     _no_overlap(emp, start, end, ['SUBMITTED', 'APPROVED'])
@@ -183,6 +218,10 @@ def _change(pk, allowed, new, user, action):
 def submit_leave(pk, user):
     r = _change(pk, ['DRAFT', 'REJECTED'], 'SUBMITTED', user, 'SUBMIT')
     Employee.objects.select_for_update().get(pk=r.employee_id)
+    r.days = request_days(r.employee, r.start_date, r.end_date, r.unit)      # 반려된 사이 달력이 바뀌었을 수 있다
+    if r.days <= 0:
+        raise BusinessError('그 기간에 근무일이 없습니다.')
+    r.save(update_fields=['days'])
     _no_overlap(r.employee, r.start_date, r.end_date, ['SUBMITTED', 'APPROVED'], but=r.pk)
     return r
 
@@ -195,6 +234,8 @@ def approve_leave(pk, user):
     ensure_period_open(r.start_date, 'ATTEND')
     Employee.objects.select_for_update().get(pk=r.employee_id)
     _no_overlap(r.employee, r.start_date, r.end_date, ['APPROVED'], but=r.pk)     # 초안을 두 개 만들어 올린 경우
+    if request_days(r.employee, r.start_date, r.end_date, r.unit) != r.days:
+        raise BusinessError('신청한 뒤 휴일이나 휴직이 바뀌어 일수가 달라졌습니다. 반려하고 다시 올리게 하세요.')
     need = r.days
     for g in LeaveGrant.objects.filter(employee=r.employee, grant_date__lte=r.start_date,
                                        expire_date__gt=r.end_date).order_by('expire_date', 'id'):

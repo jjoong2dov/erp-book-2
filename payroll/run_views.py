@@ -75,13 +75,13 @@ def payroll_detail(request, pk):
                 act('recompute', '다시 계산', style='outline-primary')
             else:
                 act('drop', '정정 버리기', style='outline-danger')
-            act('confirm', '확정')
+            act('confirm', '확정', fields=[('seen', '', 'hidden', cf.stamp(r))])
         else:
             if left:
-                act('payout', '이체 결과 기록', fields=[('day', '이체일', 'date', today()), *left])
+                act('payout', '이체 결과 기록', fields=[('day', '이체일', 'date', str(r.pay_date)), *left])
             if r.kind == 'REGULAR':
                 act('correct', '정정 급여 만들기', style='outline-danger',
-                    fields=[('day', '정정분 지급일', 'date', today()), ('reason', '이유', 'text', '')])
+                    fields=[('day', '정정분 지급일', 'date', max(today(), str(r.pay_date))), ('reason', '이유', 'text', '')])
     facts = [('지급일', str(r.pay_date))]
     if r.corrects:
         facts.append(('원래 급여', (_run_name(r.corrects), reverse('payroll_detail', args=[r.corrects_id]))))
@@ -99,7 +99,7 @@ def payroll_act(request, pk, action):
         ps.run_payroll(r.yyyymm, r.pay_date, request.user)
         done = '다시 계산했습니다.'
     elif action == 'confirm':
-        cf.confirm_payroll(pk, request.user)
+        cf.confirm_payroll(pk, request.user, seen=request.POST.get('seen', ''))
         done = '확정하고 임금명세서를 냈습니다.'
     elif action == 'correct':
         pk = cf.make_correction(pk, post_day(request), request.POST.get('reason', '').strip(), request.user).pk

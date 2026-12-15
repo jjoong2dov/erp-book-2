@@ -47,11 +47,13 @@ def record_payment(kind, partner, day, amount, user, method_code='BANK', memo=''
 @transaction.atomic
 def allocate(payment_id, voucher_id, amount, user, day=None):
     """수금·지급을 전표에 맞춘다. 남은 금액보다 많이 맞출 수 없다.
-    day: 배분한 날(2권 10장). 비우면 결제일. 마감한 달에는 배분하지 않는다."""
+    day: 배분한 날(2권 10장). 비우면 결제일과 전표 날짜 중 늦은 날. 마감한 달에는 배분하지 않는다."""
     p = Payment.objects.select_for_update().get(pk=payment_id)
     v = TradeVoucher.objects.select_for_update().get(pk=voucher_id)
-    day = day or p.paid_date
+    day = day or max(p.paid_date, v.voucher_date)
     ensure_period_open(day)
+    if day < max(p.paid_date, v.voucher_date):
+        raise BusinessError(f'맞춘 날은 결제일({p.paid_date})과 전표 날짜({v.voucher_date})보다 앞설 수 없습니다.')
     if p.purpose != 'TRADE':
         raise BusinessError('거래 대금이 아닌 결제는 전표에 맞출 수 없습니다.')
     want = 'SALES' if p.kind == 'IN' else 'PURCHASE'
@@ -100,9 +102,18 @@ def close_period(yyyymm, user, kind='TRADE'):
         c.execute('LOCK TABLE finance_periodclose IN SHARE ROW EXCLUSIVE MODE')
     if PeriodClose.objects.filter(kind=kind, yyyymm__gte=yyyymm).exists():
         raise BusinessError(f'{yyyymm[:4]}-{yyyymm[4:]} 은(는) 이미 마감되었습니다.')
+    # 한 달을 건너뛰면 그달은 검사 없이 잠긴다(잠금은 '그달까지'라서). 그래서 앞 달부터 차례로만 마감한다
+    last = PeriodClose.objects.filter(kind=kind).order_by('-yyyymm').first()
+    if last:
+        y, m = divmod(int(last.yyyymm[:4]) * 12 + int(last.yyyymm[4:]), 12)     # 마지막 마감의 다음 달
+        if yyyymm != f'{y:04d}{m + 1:02d}':
+            raise BusinessError(f'{y}-{m + 1:02d} 마감이 먼저입니다. 앞 달부터 차례로 마감하세요.')
     for need in CLOSE_BEFORE.get(kind, []):
         if not PeriodClose.objects.filter(kind=need, yyyymm=yyyymm).exists():
             raise BusinessError(f'{dict(PeriodClose.KINDS)[need]} 마감을 먼저 하세요.')
+    if kind == 'TRADE':
+        from inventory.doc_services import check_before_close as check_counts
+        check_counts(yyyymm)
     if kind == 'ATTEND':
         from hr.attendance import check_before_close as check_attendance
         check_attendance(yyyymm)
@@ -218,6 +229,8 @@ def unallocate(alloc_id, day, user):
     a = PaymentAllocation.objects.select_related('payment').get(pk=alloc_id)
     p = Payment.objects.select_for_update().get(pk=a.payment_id)      # 결제 → 전표 순서(allocate 와 같게)
     v = TradeVoucher.objects.select_for_update().get(pk=a.voucher_id)
+    if day < (a.alloc_date or p.paid_date):
+        raise BusinessError(f'취소일은 맞춘 날({a.alloc_date or p.paid_date})보다 앞설 수 없습니다.')
     if a.amount < 0:
         raise BusinessError('취소 줄은 다시 취소할 수 없습니다.')
     if PaymentAllocation.objects.filter(reverses=a).exists():
@@ -238,6 +251,8 @@ def refund(payment_id, amount, day, user, method_code='BANK'):
     p = Payment.objects.select_for_update().get(pk=payment_id)
     if p.purpose != 'TRADE':
         raise BusinessError('거래 대금만 환급할 수 있습니다.')
+    if day < p.paid_date:
+        raise BusinessError(f'환급일은 결제일({p.paid_date})보다 앞설 수 없습니다.')
     left = p.amount - p.allocated - p.refunded
     if amount <= 0 or amount > left:
         raise BusinessError(f'돌려줄 수 있는 금액({left:,}원)을 넘습니다.')

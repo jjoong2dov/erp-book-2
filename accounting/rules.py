@@ -151,6 +151,8 @@ def on_payroll(run, day, user):
              _side('254', -deduct, '직원 공제'), _side('253', -(earn - deduct), '줄 급여'),
              _side('253', -firm, '회사 부담 보험료')]
     lines = [l for l in lines if l[1] or l[2]]
+    if not lines:                  # 한 사람 +10만, 다른 사람 -10만인 정정: 명세서는 나가도 장부에 적을 것은 없다
+        return None
     return create_entry(day, lines, user, source_type='PAYROLL', source_id=run.pk, memo=f'급여 {run.yyyymm}')
 
 

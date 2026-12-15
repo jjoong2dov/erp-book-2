@@ -15,3 +15,6 @@ class Command(BaseCommand):
         with transaction.atomic():
             moved, blocked = apply_dates(dt.date.today())
         self.stdout.write(f'부서가 바뀐 계정 {moved}개, 막은 계정 {len(blocked)}개')
+        for e, stuck in blocked:
+            if stuck:
+                self.stdout.write(f'{e} 차례에서 멈춘 결재 {len(stuck)}건: ' + ', '.join(d.title for d in stuck))

@@ -68,6 +68,10 @@ class EmployeeTest(TestCase):
         with self.assertRaisesMessage(BusinessError, '퇴사일 뒤로는'):
             hs.transfer(e, self.logi, day(7, 2), self.admin)
 
+    def test_superuser_account_cannot_be_linked(self):
+        with self.assertRaisesMessage(BusinessError, '관리자 계정은'):
+            hs.hire('E009', '누구', self.sales, day(1, 4), self.sch, User.objects.create_user('insa', password='pw-12345678'), user=self.admin)
+
     def test_future_retirement_blocks_account_next_day(self):
         u = User.objects.create_user('kim', password='pw-12345678', department=self.sales)
         e = hs.hire('E002', '김영업', self.sales, day(1, 4), self.sch, self.admin, user=u)
@@ -77,7 +81,7 @@ class EmployeeTest(TestCase):
             hs.retire_employee(e, day(7, 31), self.admin, today=day(6, 10))
         self.assertTrue(active())                                       # 마지막 근무일까지는 로그인할 수 있다
         self.assertEqual(hs.apply_dates(day(6, 30)), (0, []))
-        self.assertEqual(hs.apply_dates(day(7, 1)), (0, [e]))
+        self.assertEqual(hs.apply_dates(day(7, 1)), (0, [(e, [])]))
         self.assertFalse(active())
         self.assertEqual(hs.apply_dates(day(7, 1)), (0, []))            # 여러 번 돌려도 같다
 

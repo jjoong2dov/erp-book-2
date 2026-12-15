@@ -52,6 +52,10 @@ class ApprovalDoc(Stamped):
                                     name='uq_one_open_approval_per_pr'),
             models.UniqueConstraint(fields=['expense'], condition=Q(status='IN_PROGRESS'),
                                     name='uq_one_open_approval_per_ex'),
+            models.UniqueConstraint(fields=['overtime'], condition=Q(status='IN_PROGRESS'),
+                                    name='uq_one_open_approval_per_ot'),
+            models.UniqueConstraint(fields=['leave'], condition=Q(status='IN_PROGRESS'),
+                                    name='uq_one_open_approval_per_lv'),
         ]
 
 

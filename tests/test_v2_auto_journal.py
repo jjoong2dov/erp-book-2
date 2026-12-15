@@ -104,12 +104,15 @@ class AutoJournalTest(TestCase):
     def test_open_books_refuses_stock_moves_after_start(self):
         opening = JournalEntry.objects.get(source_type='OPENING')
         BookSetup.objects.all().delete()
-        with self.assertRaisesMessage(BusinessError, '확정한 분개가 남아'):
+        with self.assertRaisesMessage(BusinessError, '남아 있습니다'):
             acc.open_books(START, 1_000_000, self.f['u1'])
         acc.reverse_entry(opening.pk, START, self.f['u1'])
-        ds.adjust(self.f['wh'], START, 'BROKEN', [(self.f['pen'], -1, None)], self.f['u1'])
-        with self.assertRaisesMessage(BusinessError, '전환일 이후'):
+        with self.assertRaisesMessage(BusinessError, '시작일 앞 날짜로'):           # 역분개했어도 시작일부터의 전표면 거부
             acc.open_books(START, 1_000_000, self.f['u1'])
+        may = dt.date(2027, 5, 1)
+        ds.adjust(self.f['wh'], may, 'BROKEN', [(self.f['pen'], -1, None)], self.f['u1'])
+        with self.assertRaisesMessage(BusinessError, '전환일 이후'):
+            acc.open_books(may, 1_000_000, self.f['u1'])
 
     def test_no_entry_before_start(self):
         with self.assertRaisesMessage(BusinessError, '장부 시작일'):

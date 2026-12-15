@@ -13,6 +13,9 @@ ONE = dt.timedelta(days=1)
 
 @transaction.atomic
 def hire(emp_no, name, dept, hire_date, schedule, by, user=None, position_code='', today=None):
+    if user is not None and user.is_superuser and not by.is_superuser:
+        raise BusinessError('관리자 계정은 관리자만 직원과 연결할 수 있습니다.')
+    _attend_open(hire_date)
     e = Employee.objects.create(emp_no=emp_no, name=name, user=user, position_code=position_code,
                                 schedule=schedule, hire_date=hire_date, created_by=by, updated_by=by)
     DeptAssignment.objects.create(employee=e, department=dept, period=DateRange(hire_date, None),
@@ -21,6 +24,12 @@ def hire(emp_no, name, dept, hire_date, schedule, by, user=None, position_code='
     if user is not None:
         _sync_user(e, today or dt.date.today())       # 다음 달 입사면 계정 부서는 그날 바뀐다(apply_hr_dates)
     return e
+
+
+def _attend_open(day):
+    """14장: 근태를 마감한 날의 재직·휴직은 바꾸지 않는다. 마감한 결근 공제와 급여의 일수 계산이 겹쳐 두 번 깎인다."""
+    from finance.services import ensure_period_open
+    ensure_period_open(day, 'ATTEND')
 
 
 def _lock(emp):
@@ -75,26 +84,29 @@ def _sync_user(emp, today):
 def sync_departments(today, by=None):
     """매일 새벽 한 번: 오늘 시작하는 발령을 계정 부서에 반영. 바꾼 사람 수를 돌려준다."""
     n = 0
-    for e in Employee.objects.filter(user__isnull=False).select_related('user'):
-        before = e.user.department_id
-        _sync_user(e, today)
-        n += before != e.user.department_id
+    for e in Employee.objects.filter(user__isnull=False).order_by('pk'):
+        with transaction.atomic():
+            e = _lock(e)              # 같은 순간의 발령과 줄을 세운다. 잠근 뒤에 읽어야 옛 소속으로 되돌리지 않는다
+            before = e.user.department_id
+            _sync_user(e, today)
+            n += before != e.user.department_id
     return n
 
 
 def apply_dates(today, by=None):
-    """매일 새벽 한 번(manage.py apply_hr_dates): 오늘 시작하는 발령과, 어제까지 일한 사람의 계정 막기."""
+    """매일 새벽 한 번(manage.py apply_hr_dates): 오늘 시작하는 발령과, 어제까지 일한 사람의 계정 막기.
+    돌려주는 값: (부서가 바뀐 계정 수, [(막은 직원, 그 사람 차례에서 멈춘 결재 목록)])"""
     from accounts.services import retire
     moved, blocked = sync_departments(today, by), []
     for e in Employee.objects.filter(retire_date__lt=today, user__is_active=True).select_related('user'):
-        retire(e.user, e.retire_date, by)
-        blocked.append(e)
+        blocked.append((e, retire(e.user, e.retire_date, by)))
     return moved, blocked
 
 
 @transaction.atomic
 def add_absence(emp, start, end, reason, by):
     """휴직 [start, end] (end 포함)."""
+    _attend_open(start)
     e = _lock(emp)
     if start < e.hire_date or (e.retire_date and end > e.retire_date):
         raise BusinessError('재직 기간 밖의 휴직입니다.')
@@ -111,6 +123,7 @@ def retire_employee(emp, last_day, by, today=None):
     """퇴사: 마지막 근무일을 적고 소속 기간을 닫는다. 계정이 있으면 1권 퇴사 처리(계정 막기)도 함께.
     마지막 근무일이 아직 안 왔으면 계정은 그대로 두고, 그다음 날 apply_hr_dates 가 막는다."""
     from accounts.services import retire
+    _attend_open(last_day + ONE)
     e = _lock(emp)
     if e.retire_date and last_day >= e.retire_date:       # 예약한 퇴사를 앞당기는 것은 된다
         raise BusinessError('이미 퇴사 처리된 직원입니다.')

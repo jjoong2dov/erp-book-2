@@ -2,7 +2,7 @@
 # 옮기기 전후에 한 번씩 돌려 결과를 diff 로 견준다(2권 2장). 읽기만 한다.
 # 사용: scripts/sums.sh DB이름 > 전.txt   (접속 정보는 PGHOST·PGUSER 같은 PG* 환경 변수)
 set -euo pipefail
-psql -X -At "${1:?DB 이름을 적으세요}" <<'SQL'
+psql -X -v ON_ERROR_STOP=1 -At "${1:?DB 이름을 적으세요}" <<'SQL'
 select 'voucher', count(*), sum(total), sum(paid) from finance_tradevoucher
  union all select 'payment', count(*), sum(amount), 0 from finance_payment
  union all select 'ledger', count(*), sum(qty), sum(amount) from inventory_stockledger

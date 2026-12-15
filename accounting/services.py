@@ -35,7 +35,9 @@ def create_entry(day, lines, user, source_type='MANUAL', source_id=None, memo=''
     c = sum(l[2] for l in lines)
     if d != c:
         raise BusinessError(f'차변 합계 {d:,}원과 대변 합계 {c:,}원이 다릅니다.')
-    for code, debit, credit, *_ in lines:
+    for code, debit, credit, partner, _ in lines:
+        if code in ('108', '251') and partner is None:
+            raise BusinessError(f'{code}: 외상매출금·외상매입금 줄은 거래처가 있어야 합니다.')
         if not ((debit > 0 and credit == 0) or (debit == 0 and credit > 0)):
             raise BusinessError(f'{code}: 한 줄은 차변이나 대변 한쪽에만 금액을 적습니다.')
     if post:
@@ -122,10 +124,14 @@ def open_books(start_date, cash, user, capital=0, payable=None, withheld=None):
     with connection.cursor() as cur:
         cur.execute('LOCK TABLE finance_periodclose IN SHARE ROW EXCLUSIVE MODE')
     if BookSetup.objects.exists():
-        raise BusinessError('이미 기초잔액을 만들었습니다. 고치려면 역분개 뒤 손으로 조정 분개를 하세요.')
-    if JournalLine.objects.filter(entry__status='POSTED').values('account').annotate(
-            b=Sum('debit') - Sum('credit')).exclude(b=0).exists():
-        raise BusinessError('전환 전에 확정한 분개가 남아 있습니다. 기초잔액과 겹치므로 먼저 역분개하세요.')
+        raise BusinessError('이미 기초잔액을 만들었습니다. 틀린 금액은 장부 시작일로 조정 분개를 넣어 고치세요(11장).')
+    # 연습으로 확정한 분개는 원래 전표와 역분개가 모두 시작일 앞에서 짝을 이뤄야 한다.
+    # 계정 합계만 보면 A 거래처 +10만 원과 B 거래처 -10만 원이 서로 지워져 통과한다
+    for e in JournalEntry.objects.filter(status='POSTED', reverses=None).order_by('pk'):
+        r = JournalEntry.objects.filter(reverses=e, status='POSTED').first()
+        if r is None or max(e.entry_date, r.entry_date) >= start_date:
+            raise BusinessError(f'전환 전에 확정한 분개 {e.doc_no} 이(가) 남아 있습니다. 기초잔액과 겹치므로 '
+                                '장부 시작일 앞 날짜로 역분개한 뒤 하세요.')
     if (TradeVoucher.objects.filter(voucher_date__gte=start_date).exists()
             or Payment.objects.filter(paid_date__gte=start_date).exists()
             or StockAdjustment.objects.filter(adjust_date__gte=start_date).exists()
@@ -184,7 +190,8 @@ def book_start():
 def _payroll_opening(start_date, payable, withheld):
     """17장: 전환 전에 확정한 급여가 있으면, 아직 안 준 급여·안 낸 보험료와 세금을 사람이 확인해 넣게 한다.
     보험료·세금을 냈는지는 이 ERP 에 기록이 없어 자동으로 알 수 없다."""
-    from payroll.confirm import unpaid_before
+    from payroll.confirm import check_before_books, unpaid_before
+    check_before_books(start_date)
     unpaid = unpaid_before(start_date)
     if unpaid is None:                                   # 전환 전 급여가 없다
         return payable or 0, withheld or 0

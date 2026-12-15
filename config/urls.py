@@ -44,6 +44,7 @@ urlpatterns = [
     path('po/new/', pv.po_new, name='po_new'),
     path('po/<int:pk>/', pv.po_detail, name='po_detail'),
     path('po/<int:pk>/submit/', pv.po_submit, name='po_submit'),
+    path('po/<int:pk>/cancel/', pv.po_cancel, name='po_cancel'),
     path('po/<int:pk>/receipt/', pv.receipt_new, name='receipt_new'),
     path('receipt/<int:pk>/confirm/', pv.receipt_confirm, name='receipt_confirm'),
 
@@ -82,6 +83,7 @@ urlpatterns = [
     path('opening/<int:pk>/confirm/', uv.opening_confirm, name='opening_confirm'),
     path('payslips/', yv.payslip_list, name='payslip_list'),
     path('payslips/<int:pk>/', yv.payslip, name='payslip'),
+    path('payments/', fv.payment_list, name='payment_list'),
     path('payments/new/', fv.payment_new, name='payment_new'),
     path('payments/<int:pk>/', fv.payment_detail, name='payment_detail'),
 

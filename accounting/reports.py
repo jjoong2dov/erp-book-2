@@ -46,34 +46,29 @@ def income_statement(start, end):
     return dict(lines=lines, revenue=rev, expense=exp, net=rev - exp)
 
 
-def _partner_split(code, as_of):
-    """거래처별 잔액을 차변 쪽 합과 대변 쪽 합으로 나눈다(108 대변 = 선수금, 251 차변 = 선급금)."""
-    debit_side = credit_side = 0
-    qs = (JournalLine.objects.filter(account__code=code, entry__status='POSTED', entry__entry_date__lte=as_of)
-          .values('partner').annotate(d=Sum('debit'), c=Sum('credit')))
-    for r in qs:
-        b = (r['d'] or 0) - (r['c'] or 0)
-        if b > 0:
-            debit_side += b
-        else:
-            credit_side += -b
-    return debit_side, credit_side
-
-
 def balance_sheet(as_of):
-    """자산 = 부채 + 자본(+ 아직 이익잉여금으로 옮기지 않은 손익). 거래처 계정은 선수·선급으로 나눠 보인다."""
-    ar, advance_recv = _partner_split('108', as_of)
-    advance_paid, ap = _partner_split('251', as_of)
-    assets, liabs, equity = [], [], []
-    for a in Account.objects.filter(type__in=['ASSET', 'LIAB', 'EQUITY']).exclude(code__in=['108', '251']):
-        b = balance(a.code, until=as_of)
-        if b:
-            (assets if a.type == 'ASSET' else liabs if a.type == 'LIAB' else equity).append(
-                (a.code, a.name, b if a.type == 'ASSET' else -b))
-    assets += [('108', '외상매출금', ar), ('131*', '선급금(외상매입금 차변)', advance_paid)]
-    liabs += [('251', '외상매입금', ap), ('259*', '선수금(외상매출금 대변)', advance_recv)]
-    pl = sum(-balance(a.code, until=as_of) for a in Account.objects.filter(type__in=['REV', 'EXP']))
-    equity.append(('-', '아직 마감하지 않은 손익', pl))
+    """자산 = 부채 + 자본(+ 아직 이익잉여금으로 옮기지 않은 손익).
+    거래처 계정은 거래처마다 부호를 보고 선수·선급으로 나눠 보인다(108 대변 = 선수금, 251 차변 = 선급금).
+    조회를 한 번만 한다. 계정마다 따로 읽으면 그 사이 확정된 수금이 한쪽에만 잡혀 양쪽 합계가 달라질 수 있다."""
+    ar = advance_recv = ap = advance_paid = pl = 0
+    sums = {}
+    for r in (JournalLine.objects.filter(entry__status='POSTED', entry__entry_date__lte=as_of)
+              .values('account__code', 'account__name', 'account__type', 'partner')
+              .annotate(b=Sum('debit') - Sum('credit')).order_by('account__code')):
+        code, kind, b = r['account__code'], r['account__type'], r['b']
+        if code == '108':
+            ar, advance_recv = ar + max(b, 0), advance_recv + max(-b, 0)
+        elif code == '251':
+            advance_paid, ap = advance_paid + max(b, 0), ap + max(-b, 0)
+        elif kind in ('REV', 'EXP'):
+            pl -= b
+        else:
+            key = (kind, code, r['account__name'])
+            sums[key] = sums.get(key, 0) + b
+    pick = lambda want, sign: [(code, name, sign * b) for (kind, code, name), b in sums.items() if kind == want]
+    assets = pick('ASSET', 1) + [('108', '외상매출금', ar), ('131*', '선급금(외상매입금 차변)', advance_paid)]
+    liabs = pick('LIAB', -1) + [('251', '외상매입금', ap), ('259*', '선수금(외상매출금 대변)', advance_recv)]
+    equity = pick('EQUITY', -1) + [('-', '아직 마감하지 않은 손익', pl)]
     total = lambda xs: sum(x[2] for x in xs)
     return dict(assets=[x for x in assets if x[2]], liabilities=[x for x in liabs if x[2]],
                 equity=[x for x in equity if x[2]], total_assets=total(assets),
@@ -93,6 +88,10 @@ def reconcile_books():
     for acc, name, stock in stock_by_account():
         if balance(acc) != stock:
             out.append((acc, name, balance(acc), stock))
+    for code, name in (('108', '외상매출금'), ('251', '외상매입금')):
+        agg = JournalLine.objects.filter(account__code=code, entry__status='POSTED', partner=None).aggregate(d=Sum('debit'), c=Sum('credit'))
+        if agg['d'] or agg['c']:                    # 거래처별로만 견주면 거래처가 빈 줄을 놓친다
+            out.append((code, f'{name}(거래처 없는 줄)', (agg['d'] or 0) - (agg['c'] or 0), 0))
     for p in Partner.objects.order_by('code'):
         b = partner_balance(p)
         if balance('108', partner=p) != b['receivable']:

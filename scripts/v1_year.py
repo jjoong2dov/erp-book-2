@@ -1,4 +1,4 @@
-"""1권 구조 DB 에 '예제상사 1년' 거래를 넣는다(2권 1장).
+"""1권 구조 DB 에 '예제상사 1~11월' 거래를 넣는다(2권 1장).
 1권 함수만 쓰므로 1권 완성본(v2-start)에서도, 2권 코드에서도 돌아간다.
 seed_demo 다음에: python manage.py shell < scripts/v1_year.py
 같은 순서·같은 값이라 몇 번을 새 DB 에서 돌려도 결과가 같다(난수 씨앗 고정)."""
@@ -72,7 +72,7 @@ for m in range(1, 12):
         if m % 3 == 0 and k == 1:     # 석 달에 한 번 판매 반품
             sr = ds.create_sales_return(c, wh, d(m, 20), [(sh.lines.order_by('id').first(), 3)], '단순 변심', han)
             ds.confirm_return(sr.pk, han)
-    # 돈: 그달 전표를 거래처별로 모아 수금·지급(달마다 일부는 다음 달로)
+    # 돈: 그달 전표를 거래처별로 모아 수금·지급(넷 중 하나쯤은 결제하지 않고 남김)
     for kind, pay_kind in (('SALES', 'IN'), ('PURCHASE', 'OUT')):
         vs = TradeVoucher.objects.filter(kind=kind, voucher_date__month=m, total__gt=0).order_by('id')
         for v in vs:

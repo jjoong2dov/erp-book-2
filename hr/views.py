@@ -36,7 +36,7 @@ class HireForm(forms.Form):
     department = Pick(Department.objects.filter(is_active=True).order_by('code'), '부서')
     hire_date = DateField('입사일')
     schedule = Pick(WorkSchedule.objects.order_by('code'), '근무 형태')
-    user = Pick(User.objects.filter(is_active=True, employee=None).order_by('username'), '로그인 계정(없으면 비움)', required=False)
+    user = Pick(User.objects.filter(is_active=True, is_superuser=False, employee=None).order_by('username'), '로그인 계정(없으면 비움)', required=False)
 
 
 @guarded('hr.add_employee')
@@ -51,12 +51,13 @@ def employee_new(request):
 def employee_detail(request, pk):
     e = get_object_or_404(Employee.objects.select_related('schedule', 'user'), pk=pk)
     url = lambda n: reverse(n, args=[e.pk])
-    acts = []
-    if request.user.has_perm('hr.change_employee') and not e.retire_date:
-        acts = [dict(label='퇴사 처리', url=url('employee_retire'), style='danger',
+    acts, now = [], dt.date.today()
+    state = '재직' if e.retire_date is None else '퇴사 예정' if e.retire_date >= now else '퇴사'
+    if request.user.has_perm('hr.change_employee') and state != '퇴사':
+        acts = [dict(label='퇴사 처리' if state == '재직' else '퇴사일 앞당기기', url=url('employee_retire'), style='danger',
                      fields=[('day', '마지막 근무일', 'date', today())])]
     return show_doc(
-        request, str(e), '퇴사' if e.retire_date else '재직',
+        request, str(e), state,
         facts=[('입사일', str(e.hire_date)), ('퇴사일', str(e.retire_date or '')), ('근무 형태', e.schedule.name),
                ('계정', e.user.username if e.user else '(없음)'),
                *([('발령·휴직', ('입력하기', url('employee_move')))] if acts else [])],

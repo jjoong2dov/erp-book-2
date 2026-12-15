@@ -16,5 +16,6 @@ dropdb --if-exists "$DB" 2>/dev/null; createdb "$DB"
 "$HERE/scripts/sums.sh" "$DB" > "$OLD/before.txt"
 ( cd "$HERE" && ERP_DB_NAME=$DB "$PY" manage.py migrate -v0 )
 "$HERE/scripts/sums.sh" "$DB" > "$OLD/after.txt"
+for f in before after; do [ "$(wc -l < "$OLD/$f.txt")" = 9 ] || { echo "합계가 9줄이 아닙니다($f)"; exit 1; }; done
 if diff "$OLD/before.txt" "$OLD/after.txt"; then echo "옮기기 전후 숫자 같음 ($(wc -l < "$OLD/before.txt") 항목)"; else echo "숫자가 달라졌습니다"; exit 1; fi
 ( cd "$HERE" && ERP_DB_NAME=$DB "$PY" manage.py check_stock && ERP_DB_NAME=$DB "$PY" manage.py check_audit )

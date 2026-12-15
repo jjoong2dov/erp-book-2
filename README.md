@@ -11,10 +11,11 @@
 ## 바로 돌려 보기
 
 ```bash
-# PostgreSQL 사용자·DB 준비는 책 2장
+# PostgreSQL 준비는 1권 2장, 2권용 DB(yeje2)와 접속 정보 파일은 2권 1장
 python3 -m venv ../.venv && . ../.venv/bin/activate
 pip install -r requirements.txt
-. ~/work/erp-dev.env            # ERP_DB_* 접속 정보(2장)
+. ~/work/erp-dev2.env           # ERP_DB_* 접속 정보(2권 1장)
+echo "$ERP_DB_NAME"             # yeje2 인지 꼭 보세요. yeje 면 1권 DB 입니다
 python manage.py migrate
 python manage.py test tests     # 모두 OK 면 환경이 맞습니다
 python manage.py seed_demo      # 예제 데이터, 비밀번호 demo-pass-2027(예제 전용)

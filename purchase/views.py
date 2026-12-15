@@ -59,6 +59,16 @@ def po_submit(request, pk):
     return redirect('po_detail', pk)
 
 
+@guarded('purchase.change_purchaseorder')
+def po_cancel(request, pk):
+    """2권 8장: 작성·반려 상태의 발주 취소. 구매 요청에서 온 발주면 요청 수량이 되돌아간다."""
+    get_object_or_404(scoped(PurchaseOrder.objects.all(), request.user), pk=pk)
+    if request.method == 'POST':
+        ps.cancel_order(pk, request.user)
+        messages.success(request, '발주를 취소했습니다.')
+    return redirect('po_detail', pk)
+
+
 @guarded('purchase.add_receipt')
 def receipt_new(request, pk):
     po = get_object_or_404(scoped(PurchaseOrder.objects.all(), request.user), pk=pk)

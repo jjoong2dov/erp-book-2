@@ -70,7 +70,7 @@ class Command(BaseCommand):
         for g, codes in CODES.items():
             grp, _ = CommonCodeGroup.objects.get_or_create(code=g, defaults={'name': g})
             for i, (c, n) in enumerate(codes):
-                CommonCode.objects.update_or_create(group=grp, code=c, defaults={'name': n, 'sort': i})
+                CommonCode.objects.get_or_create(group=grp, code=c, defaults={'name': n, 'sort': i})
         for name, perms in ROLES.items():
             g, _ = Group.objects.get_or_create(name=name)
             g.permissions.add(*[Permission.objects.get(content_type__app_label=p.split('.')[0],
@@ -114,7 +114,7 @@ class Command(BaseCommand):
         for code, d in depts.items():
             if d.head_id is None:
                 d.head = users[HEADS[code]]
-                d.parent = None if code == 'HQ' else depts['HQ']
+                d.parent = d.parent or (None if code == 'HQ' else depts['HQ'])     # 옮겨 둔 부서는 그대로
                 d.save(update_fields=['head', 'parent'])
         have = set(ApprovalRule.objects.values_list('kind', flat=True))
         for kind in {'PR', 'EX'} - have:

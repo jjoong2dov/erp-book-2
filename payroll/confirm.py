@@ -1,10 +1,13 @@
 """2권 17장: 급여 확정·지급·정정·명세서 교부."""
+import hashlib
 from collections import defaultdict
+from datetime import timedelta
 
 from django.db import transaction
 from django.db.models import Sum
 
 from accounting.rules import on_payroll, on_payout
+from accounting.services import book_start
 from common.services import BusinessError, audit
 from finance.models import PeriodClose
 from finance.services import ensure_period_open
@@ -29,11 +32,23 @@ def _attend_closed(yyyymm):
         raise BusinessError('근태 마감이 풀려 있습니다. 근태를 다시 마감한 뒤 하세요.')
 
 
+def stamp(run):
+    """급여 줄을 짧은 글자로 줄인 값. 화면에서 본 급여와 확정하는 급여가 같은지 견줄 때 쓴다."""
+    rows = run.lines.order_by('employee', 'item').values_list('employee', 'item', 'amount')
+    return hashlib.sha256(repr((str(run.pay_date), list(rows))).encode()).hexdigest()[:16]
+
+
 @transaction.atomic
-def confirm_payroll(run_id, user):
+def confirm_payroll(run_id, user, seen=None):
+    """seen: 확정 단추가 있던 화면의 stamp. 그 뒤에 다른 사람이 다시 계산했으면 거부한다."""
     run = PayrollRun.objects.select_for_update().get(pk=run_id)
     if run.status != 'DRAFT':
         raise BusinessError('이미 확정한 급여입니다.')
+    if seen is not None and seen != stamp(run):
+        raise BusinessError('화면을 연 뒤에 급여가 다시 계산되었습니다. 바뀐 금액을 확인한 다음 확정하세요.')
+    start = book_start()
+    if start and _book_day(run) < start:
+        raise BusinessError(f'장부 시작일({start}) 앞 달의 급여라 장부에 적히지 않습니다. 회계를 시작하기 전에 확정했어야 합니다.')
     ensure_period_open(_book_day(run), 'PAYROLL')
     _attend_closed(run.yyyymm)              # 계산한 뒤 근태 마감을 풀었다면 근태가 바뀌는 중일 수 있다
     saved = {(l.employee, l.item.code): l.amount for l in run.lines.select_related('employee', 'item')}
@@ -120,6 +135,9 @@ def record_payouts(run_id, paid_date, amounts, user):
     PayrollRun.objects.select_for_update().get(pk=run.corrects_id or run.pk)    # 묶음의 첫 급여로 줄을 세운다
     if run.status != 'CONFIRMED':
         raise BusinessError('확정한 급여만 지급합니다.')
+    start = book_start()
+    if start and paid_date < start:
+        raise BusinessError(f'이체일이 장부 시작일({start})보다 앞입니다. 날짜를 확인하세요.')
     ensure_period_open(paid_date)                       # 돈이 움직이는 거래라 업무 마감을 따른다
     runs = _family(run)
     for emp, amount in amounts.items():
@@ -146,6 +164,21 @@ def unpaid_before(day):
         return None
     due = sum(net(r, e) for r in runs for e in _people(r))
     return due - (Payout.objects.filter(run__in=runs).aggregate(s=Sum('amount'))['s'] or 0)
+
+
+def check_before_books(start):
+    """회계 전환 전: 급여를 이 ERP 로 하고 있다면, 시작일 앞 달까지는 확정돼 있고 시작일부터의 것은 아직 없어야 한다.
+    어느 쪽이든 어기면 그 급여는 기초잔액에도 분개에도 들어가지 않는다."""
+    runs = list(PayrollRun.objects.all())
+    if not runs:
+        return
+    if any(r.status == 'CONFIRMED' and _book_day(r) >= start for r in runs) or Payout.objects.filter(paid_date__gte=start).exists():
+        raise BusinessError('장부 시작일부터의 급여 확정이나 이체 기록이 이미 있습니다. 시작일을 다음 달로 잡으세요.')
+    if any(r.status == 'DRAFT' and _book_day(r) < start for r in runs):
+        raise BusinessError('장부 시작일 앞의 급여 가운데 확정하지 않은 것이 있습니다. 먼저 확정하세요.')
+    before = f'{start - timedelta(1):%Y%m}'
+    if employees_in(before) and not any(r.yyyymm == before and r.kind == 'REGULAR' for r in runs):
+        raise BusinessError(f'{before[:4]}-{before[4:]} 급여가 없습니다. 그달 급여를 확정한 뒤 회계를 시작하세요.')
 
 
 @transaction.atomic

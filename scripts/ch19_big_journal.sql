@@ -1,6 +1,7 @@
 -- 2권 19장 실험용: 분개 10만 장(30만 줄). 이름이 _perf 로 끝나는 실험 DB 에서만 돈다.
-DO $$ BEGIN IF current_database() NOT LIKE '%\_perf' THEN RAISE EXCEPTION '실험 DB(_perf)에서만 실행하세요'; END IF; END $$;
+\set ON_ERROR_STOP on
 BEGIN;
+DO $$ BEGIN IF current_database() NOT LIKE '%\_perf' THEN RAISE EXCEPTION '실험 DB(_perf)에서만 실행하세요'; END IF; END $$;
 ALTER TABLE accounting_journalentry DISABLE TRIGGER USER;
 ALTER TABLE accounting_journalline DISABLE TRIGGER USER;
 INSERT INTO accounting_journalentry (doc_no, entry_date, status, source_type, source_id, memo, created_at, updated_at)

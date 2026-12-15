@@ -88,7 +88,7 @@ class V2MonthTest(TestCase):
         o = asm.complete_assembly(asm.create_assembly(self.set, 10, wh, day(8), kim).pk, kim)
         self.assertEqual(o.amount, 22_500)
 
-        # 4. 판매: 세트 8 @5,000 + 볼펜 30 @900 → 67,000 + 부가세 6,700. 100,000원을 미리 받음
+        # 4. 판매: 세트 8 @5,000 + 볼펜 30 @900 → 67,000 + 부가세 6,700. 출고 뒤 100,000원을 받음
         so = ss.create_order(f['seller'], day(9), [(self.set, 8, 5000), (pen, 30, 900)], kim)
         ss.confirm_order(so.pk, kim)
         s = ss.create_shipment(so.pk, wh, day(12), [(l, l.qty) for l in so.lines.all()], kim)

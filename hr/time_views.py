@@ -234,7 +234,7 @@ def leave_balance(request):
     rows = [[str(e), str(e.hire_date), lv.balance(e, now),
              e.leave_grants.filter(expire_date__gt=now, expire_date__lte=now + dt.timedelta(60))
              .annotate(left=F('days') - Sum('uses__days', default=0)).filter(left__gt=0).count()]
-            for e in Employee.objects.filter(retire_date=None).order_by('emp_no')]
+            for e in Employee.objects.exclude(retire_date__lt=now).order_by('emp_no')]
     acts = [dict(label='연차 만들기', url=reverse('leave_grant'), fields=[('day', '이날까지 생겨야 할 연차', 'date', today())])
             ] if request.user.has_perm('hr.add_leavegrant') else []
     return show_doc(request, '직원별 연차', facts=[('사람이 판정하기', ('입력하기', reverse('leave_judge')))] if acts else [], tables=[('', ['직원', '입사일', '남은 연차', '60일 안에 없어질 연차(건)'], rows)], actions=acts,
@@ -242,7 +242,7 @@ def leave_balance(request):
 
 
 class JudgeForm(forms.Form):
-    employee = Pick(Employee.objects.filter(retire_date=None).order_by('emp_no'), '직원')
+    employee = Pick(Employee.objects.order_by('emp_no'), '직원')
     kind = forms.ChoiceField(choices=LeaveGrant._meta.get_field('kind').choices, label='구분')
     day = DateField('연차가 생기는 날(입사일에서 센 날)')
     days = forms.DecimalField(min_value=0, max_value=25, max_digits=4, decimal_places=1, label='일수(안 생기면 0)')
@@ -264,10 +264,12 @@ def leave_grant(request):
     day, made = post_day(request), 0
     if day > timezone.localdate():
         raise BusinessError('오늘까지만 만들 수 있습니다.')
-    for e in Employee.objects.filter(retire_date=None).order_by('emp_no'):
+    for e in Employee.objects.exclude(retire_date__lt=day).order_by('emp_no'):
         try:
             made += len(lv.grant_until(e, day))
         except BusinessError as err:
             messages.warning(request, f'{e.name}: {err}')
+        for g, why in lv.stale_grants(e):
+            messages.warning(request, f'{e.name}: {g.grant_date} 에 생긴 연차가 지금 근태와 맞지 않습니다({why}). 판정 입력으로 고치세요.')
     messages.success(request, f'연차 {made}건을 만들었습니다.')
     return redirect('leave_balance')

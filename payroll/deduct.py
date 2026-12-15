@@ -40,10 +40,15 @@ def set_profile(emp, start, **values):
 @transaction.atomic
 def load_tax_table(rows, start, source):
     """간이세액표 넣기. rows: [(이상, 미만, [가족 1명 세액, 2명, …])] 단위는 원. 이전 표는 start 전날까지로 닫는다.
-    구간이 비거나 겹치면 거부한다(빈 구간은 나중에 세금 0원으로 잘못 읽히기 쉽다)."""
+    구간이 비거나 겹치면 거부한다(빈 구간은 나중에 세금 0원으로 잘못 읽히기 쉽다).
+    실제 표는 세금이 없는 낮은 급여를 싣지 않고 77만 원쯤에서 시작한다 → 0원부터 첫 줄까지는 세액 0원으로 채운다."""
     rows = sorted(rows, key=lambda r: r[0])
-    if not rows or rows[0][0] != 0:
-        raise BusinessError('간이세액표는 0원 구간부터 시작해야 합니다.')
+    if not rows or rows[0][0] < 0:
+        raise BusinessError('간이세액표에 줄이 없거나 금액이 음수입니다.')
+    if rows[0][0] > 0 and rows[0][2]:
+        if rows[0][2][0] != 0 and rows[0][0] > 1_000_000:          # 앞쪽 줄이 잘려 나간 표
+            raise BusinessError(f'간이세액표의 첫 줄이 {rows[0][0]:,}원입니다. 앞 구간이 빠지지 않았는지 확인하세요.')
+        rows.insert(0, (0, rows[0][0], [0] * len(rows[0][2])))
     for a, b in zip(rows, rows[1:]):
         if a[1] != b[0]:
             raise BusinessError(f'간이세액표 구간이 이어지지 않습니다: {a[1]:,}원 다음이 {b[0]:,}원')

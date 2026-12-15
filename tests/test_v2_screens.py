@@ -17,6 +17,7 @@ from hr.models import DailyAttendance, Employee, Holiday, LeaveGrant, LeaveReque
 from inventory.doc_services import adjust
 from inventory.models import AssemblyOrder, StockTransfer
 from masters.models import Item, Partner, Warehouse
+from payroll import confirm as cf
 from payroll.models import PayrollRun
 from purchase import services as ps
 from purchase.models import PurchaseOrder, PurchaseRequest
@@ -361,9 +362,13 @@ class ScreenTest(TestCase):
         self.assertContains(self.client.get(reverse('payroll_person', args=[r.pk, kim.pk])), '계산 근거')
         self.post('pay_adjust', ok='격려금', employee=kim.pk, yyyymm='2027-03', mode='ADD', amount=100_000, reason='격려금',
                   item=self.client.get(reverse('pay_adjust')).context['form'].fields['item'].queryset.get(code='EXTRA').pk)
-        self.post('payroll_act', r.pk, 'confirm', bad='다시 계산하고')
+        seen = lambda: cf.stamp(r)
+        old = seen()
+        self.post('payroll_act', r.pk, 'confirm', bad='다시 계산하고', seen=old)
         self.post('payroll_act', r.pk, 'recompute', ok='다시 계산했습니다')
-        self.post('payroll_act', r.pk, 'confirm', ok='확정하고')
+        self.post('payroll_act', r.pk, 'confirm', bad='화면을 연 뒤에', seen=old)        # 다른 사람이 다시 계산한 뒤의 옛 화면
+        self.assertContains(self.client.get(reverse('payroll_detail', args=[r.pk])), f'value="{seen()}"')
+        self.post('payroll_act', r.pk, 'confirm', ok='확정하고', seen=seen())
         page = self.client.get(reverse('payroll_detail', args=[r.pk]))
         left = page.context['actions'][0]['fields'][1]
         self.assertEqual(left[0], f'amt_{kim.pk}')

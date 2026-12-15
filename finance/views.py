@@ -3,10 +3,11 @@ import datetime as dt
 from django import forms
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import F, Sum
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 
-from common.screens import post_day
+from common.screens import post_day, show_list
 from common.web import guarded
 from masters.models import Partner
 
@@ -37,7 +38,7 @@ def voucher_list(request):
 
 @guarded('finance.view_tradevoucher')
 def balance_list(request):
-    rows = [(p, fs.partner_balance(p)) for p in Partner.objects.order_by('code')]
+    rows = [(p, {**fs.partner_balance(p), **fs.advances(p)}) for p in Partner.objects.order_by('code')]
     return render(request, 'erp/balance_list.html', dict(rows=rows))
 
 
@@ -60,6 +61,23 @@ def payment_new(request):
     return render(request, 'erp/form.html', dict(form=form, title='수금·지급 입력'))
 
 
+PURPOSES = {'TRADE': '거래 대금', 'EXPENSE': '지출 결의', 'REFUND': '환급'}
+
+
+@guarded('finance.add_paymentallocation')
+def payment_list(request):
+    """2권 10장: 지난번에 받은 돈을 다시 찾아 전표에 맞춘다. ?left=1 이면 아직 남은 것만."""
+    qs = Payment.objects.select_related('partner').order_by('-paid_date', '-id')
+    only = request.GET.get('left') == '1'
+    if only:
+        qs = qs.filter(purpose='TRADE', amount__gt=F('allocated') + F('refunded'))
+    rows = [[(p.doc_no, reverse('payment_detail', args=[p.pk])), str(p.paid_date), p.get_kind_display(), PURPOSES[p.purpose], p.partner.name,
+             p.amount, p.allocated, p.amount - p.allocated - p.refunded if p.purpose == 'TRADE' else '', p.memo] for p in qs[:300]]
+    link = ('모두 보기', reverse('payment_list')) if only else ('아직 남은 것만', reverse('payment_list') + '?left=1')
+    return show_list(request, '수금·지급', ['번호', '일자', '구분', '용도', '거래처', '금액', '맞춘 금액', '남은 금액', '메모'], rows, links=[link],
+                     new=('입력', reverse('payment_new')) if request.user.has_perm('finance.add_payment') else None)
+
+
 @guarded('finance.add_paymentallocation')
 def payment_detail(request, pk):
     p = get_object_or_404(Payment, pk=pk)
@@ -76,9 +94,10 @@ def payment_detail(request, pk):
     allocations = list(p.allocations.select_related('voucher').order_by('id'))
     for a in allocations:
         a.undone = a.pk in undone
+        a.undo_day = max(dt.date.today(), a.alloc_date or p.paid_date)
     return render(request, 'erp/payment_detail.html', dict(
         p=p, vouchers=_open_vouchers(p) if p.purpose == 'TRADE' else [], allocations=allocations,
-        left=p.amount - p.allocated - p.refunded, today=dt.date.today()))
+        left=p.amount - p.allocated - p.refunded, today=max(dt.date.today(), p.paid_date)))
 
 
 def _open_vouchers(p):

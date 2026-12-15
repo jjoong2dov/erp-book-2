@@ -29,7 +29,7 @@ class ErpUserAdmin(UserAdmin):
                 continue
             msg = f'{u.username} 퇴사 처리.'
             if waiting:
-                msg += ' 이 사람 차례에서 멈춘 결재: ' + ', '.join(d.title for d in waiting) + ' — 회수 후 다시 올리세요.'
+                msg += ' 이 사람 차례에서 멈춘 결재: ' + ', '.join(d.title for d in waiting) + ' — 아무도 승인하지 않았으면 회수해 다시 올리고, 승인이 시작됐으면 결재자를 바꾸세요(2권 7장).'
             self.message_user(request, msg)
 
 

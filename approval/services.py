@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models import F, Q
 from django.utils import timezone
 
 from common.services import BusinessError
@@ -14,7 +15,13 @@ def submit(po_id, approvers, user, comment=''):
 
 @transaction.atomic
 def submit_doc(kind_code, target_id, approvers, user, comment=''):
-    """어떤 종류의 문서든 결재에 올린다."""
+    """사람이 고른 결재선으로 올린다. 결재선 규칙을 쓰는 종류면 거부한다(화면을 거치지 않아도 규칙을 피해 갈 수 없게)."""
+    if has_rules(kind_code):
+        raise BusinessError('결재선 규칙을 쓰는 문서입니다. 결재자를 직접 고를 수 없습니다.')
+    return _submit(kind_code, target_id, approvers, user, comment)
+
+
+def _submit(kind_code, target_id, approvers, user, comment):
     k = kind_of(kind_code)
     if not approvers:
         raise BusinessError('결재자를 한 명 이상 지정하세요.')
@@ -31,8 +38,15 @@ def submit_doc(kind_code, target_id, approvers, user, comment=''):
                                      drafter=user, created_by=user, updated_by=user)
     for step, a in enumerate(approvers, 1):
         ApprovalLine.objects.create(doc=doc, step=step, approver=a)
-    ApprovalHistory.objects.create(doc=doc, actor=user, action='SUBMIT', comment=comment)
+    ApprovalHistory.objects.create(doc=doc, actor=user, action='SUBMIT', comment=_fit(comment))
     return doc
+
+
+def _fit(comment):
+    """의견 앞에 규칙 이름이나 [대결] 을 붙인 길이까지 본다. 넘치면 DB 오류 대신 사람이 읽을 말로 멈춘다."""
+    if len(comment) > 200:
+        raise BusinessError('의견이 너무 깁니다. 130자 안으로 줄여 주세요.')
+    return comment
 
 
 def target_id(doc):
@@ -52,10 +66,21 @@ def _acting_for(line, user):
         return ''
     if line.doc.drafter_id == user.pk:      # 팀장이 팀원에게 맡긴 동안, 그 팀원이 올린 문서
         raise BusinessError('자기가 올린 문서는 대신 결재할 수 없습니다.')
-    if Delegation.objects.filter(owner_id=line.approver_id, delegate=user,
-                                 period__contains=timezone.localdate()).exists():
-        return '[대결] '
-    raise BusinessError('지금 결재할 차례가 아닙니다.')
+    if line.approver_id not in owners_for(user):
+        raise BusinessError('지금 결재할 차례가 아닙니다.')
+    # 두 사람이 보라고 만든 결재선을 한 사람이 두 번 승인해 끝내지 못하게 한다
+    if line.doc.lines.exclude(pk=line.pk).filter(Q(approver=user) | Q(acted_by=user)).exists():
+        raise BusinessError('이 결재선의 다른 단계에 있는 사람은 대신 결재할 수 없습니다. 결재자를 바꾸세요.')
+    return '[대결] '
+
+
+def can_act(line, user):
+    """지금 이 줄을 처리할 수 있나(받은 결재함과 승인 단추가 쓴다)."""
+    try:
+        _acting_for(line, user)
+    except BusinessError:
+        return False
+    return True
 
 
 @transaction.atomic
@@ -63,7 +88,7 @@ def approve(doc_id, user, comment=''):
     doc = _lock(doc_id)
     line = doc.lines.get(step=doc.current_step)
     mark = _acting_for(line, user)
-    comment = mark + comment
+    comment = _fit(mark + comment)
     line.status, line.acted_at, line.comment, line.acted_by = 'APPROVED', timezone.now(), comment, user
     line.save()
     ApprovalHistory.objects.create(doc=doc, actor=user, action='APPROVE', comment=comment)
@@ -83,7 +108,7 @@ def reject(doc_id, user, comment):
         raise BusinessError('반려 사유를 적어 주세요.')
     doc = _lock(doc_id)
     line = doc.lines.get(step=doc.current_step)
-    comment = _acting_for(line, user) + comment
+    comment = _fit(_acting_for(line, user) + comment)
     line.status, line.acted_at, line.comment, line.acted_by = 'REJECTED', timezone.now(), comment, user
     line.save()
     doc.status = 'REJECTED'
@@ -109,8 +134,8 @@ def recall(doc_id, user):
 
 
 def owners_for(user):
-    """오늘 user 가 대신 결재할 수 있는 사람들의 id."""
-    return list(Delegation.objects.filter(delegate=user, period__contains=timezone.localdate())
+    """오늘 user 가 대신 결재할 수 있는 사람들의 id. 맡긴 사람이 퇴사하면 위임도 끝난다."""
+    return list(Delegation.objects.filter(delegate=user, period__contains=timezone.localdate(), owner__is_active=True)
                 .values_list('owner_id', flat=True))
 
 
@@ -118,8 +143,8 @@ def inbox(user):
     """받은 결재: 내 차례인 진행 중 문서 + 오늘 내가 대결하는 사람의 차례인 문서."""
     owners = owners_for(user)
     return [l.doc for l in ApprovalLine.objects.select_related('doc').filter(
-        approver_id__in=[user.pk] + owners, status='WAITING', doc__status='IN_PROGRESS').order_by('doc_id')
-        if l.doc.current_step == l.step and l.doc.drafter_id != user.pk]
+        approver_id__in=[user.pk] + owners, status='WAITING', doc__status='IN_PROGRESS',
+        step=F('doc__current_step')).order_by('doc_id') if can_act(l, user)]
 
 
 # ---- 2권 7장: 결재선 규칙 ----
@@ -137,11 +162,11 @@ def rule_for(kind_code, amount):
     return rules[0]
 
 
-def _head_above(dept):
-    """dept 의 위 부서들 중 부서장이 있는 가장 가까운 부서장."""
+def _head_above(dept, drafter):
+    """dept 의 위 부서들 중 부서장이 있는 가장 가까운 부서장. 작성자가 그 부서장도 겸하면 더 위로 올라간다."""
     d = dept.parent if dept else None
     while d is not None:
-        if d.head_id:
+        if d.head_id and d.head_id != drafter.pk:
             return d.head
         d = d.parent
     return None
@@ -159,9 +184,9 @@ def resolve_line(kind_code, target, drafter):
         if s.who == 'TEAM_HEAD':
             who = dept.head if dept else None
             if who and who.pk == drafter.pk:             # 부서장 본인이 올리면 위 부서장이 본다
-                who = _head_above(dept)
+                who = _head_above(dept, drafter)
         elif s.who == 'UPPER_HEAD':
-            who = _head_above(dept)
+            who = _head_above(dept, drafter)
         else:
             who = s.user
         if who is None:
@@ -179,7 +204,7 @@ def submit_auto(kind_code, target_id, user, cc=(), comment=''):
     나중에 규칙이나 부서장이 바뀌어도 이미 올린 문서의 결재선은 그대로다."""
     k = kind_of(kind_code)
     rule, approvers = resolve_line(kind_code, k.get(target_id), user)
-    doc = submit_doc(kind_code, target_id, approvers, user, f'[규칙 {rule.pk}: {rule.name}] {comment}'.strip())
+    doc = _submit(kind_code, target_id, approvers, user, f'[규칙 {rule.pk}: {rule.name}] {comment}'.strip())
     for u in cc:
         ApprovalCC.objects.get_or_create(doc=doc, user=u)
     return doc
@@ -211,7 +236,8 @@ def replace_approver(doc_id, step, new_user, by):
         raise BusinessError('이미 처리한 결재 줄은 바꿀 수 없습니다.')
     if not new_user.is_active:
         raise BusinessError('사용 중지된 사람으로 바꿀 수 없습니다.')
-    if new_user.pk == doc.drafter_id or doc.lines.filter(approver=new_user).exclude(pk=line.pk).exists():
+    if new_user.pk == doc.drafter_id or doc.lines.exclude(pk=line.pk).filter(
+            Q(approver=new_user) | Q(acted_by=new_user)).exists():
         raise BusinessError('작성자이거나 이미 결재선에 있는 사람입니다.')
     before = line.approver_id
     line.approver = new_user

@@ -8,7 +8,7 @@
 {% if po %}<table class="table table-sm"><thead><tr><th>품목</th><th class="num">수량</th><th class="num">단가</th><th class="num">금액</th></tr></thead><tbody>
 {% for l in po.lines.all %}<tr><td>{{ l.item_name }}</td><td class="num">{{ l.qty|won }}</td><td class="num">{{ l.price|won }}</td><td class="num">{{ l.amount|won }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 {% if my_turn %}<form method="post" class="d-flex gap-2 mb-3">{% csrf_token %}
-<input class="form-control" name="comment" placeholder="의견 (반려할 때는 꼭)">
+<input class="form-control" name="comment" maxlength="130" placeholder="의견 (반려할 때는 꼭)">
 <button class="btn btn-success" formaction="{% url 'approval_act' doc.pk 'approve' %}">승인</button>
 <button class="btn btn-danger" formaction="{% url 'approval_act' doc.pk 'reject' %}">반려</button></form>{% endif %}
 {% if doc.status == 'IN_PROGRESS' and doc.drafter == user %}<form method="post" action="{% url 'approval_act' doc.pk 'recall' %}">{% csrf_token %}<button class="btn btn-outline-secondary btn-sm">회수</button></form>{% endif %}

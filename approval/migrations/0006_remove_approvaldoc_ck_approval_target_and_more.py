@@ -34,4 +34,8 @@ class Migration(migrations.Migration):
             model_name='approvaldoc',
             constraint=models.CheckConstraint(condition=django.db.models.lookups.Exact(models.Func(models.F('order'), models.F('request'), models.F('expense'), models.F('overtime'), function='num_nonnulls', output_field=models.IntegerField()), 1), name='ck_approval_one_target'),
         ),
+        migrations.AddConstraint(
+            model_name='approvaldoc',
+            constraint=models.UniqueConstraint(condition=models.Q(('status', 'IN_PROGRESS')), fields=('overtime',), name='uq_one_open_approval_per_ot'),
+        ),
     ]

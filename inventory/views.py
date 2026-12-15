@@ -3,7 +3,7 @@ from django.shortcuts import get_object_or_404, render
 from common.web import guarded, wh_scoped
 from masters.models import Item
 
-from .models import StockBalance, StockLedger
+from .models import StockBalance, StockLedger, TransferLine
 
 
 @guarded('inventory.view_stockbalance')
@@ -21,12 +21,17 @@ def stock_list(request):
 @guarded('inventory.view_stockledger')
 def ledger(request, item_id):
     item = get_object_or_404(Item, pk=item_id)
-    rows = StockLedger.objects.filter(item=item).order_by('id')
+    rows = list(wh_scoped(StockLedger.objects.filter(item=item), request.user).select_related('warehouse', 'created_by').order_by('id'))
+    # 창고 이동은 문서 번호도 보인다. 나간 줄과 들어온 줄이 같은 이동 줄을 가리킨다
+    moves = dict(TransferLine.objects.filter(pk__in=[r.source_line_id for r in rows if r.source_type in (StockLedger.MOVE_OUT, StockLedger.MOVE_IN)])
+                 .values_list('pk', 'transfer__doc_no'))
+    for r in rows:
+        r.ref = moves.get(r.source_line_id, '') if r.source_type in (StockLedger.MOVE_OUT, StockLedger.MOVE_IN) else ''
     return render(request, 'erp/ledger.html', dict(item=item, rows=rows))
 
 
-def movement_rows(start, end):
-    """재고 수불부: 품목·창고별 기초 / 기간 들어옴 / 기간 나감 / 기말. 원장만으로 계산한다.
+def movement_rows(start, end, user=None):
+    """재고 수불부: 품목·창고별 기초 / 기간 들어옴 / 기간 나감 / 기말. 원장만으로 계산한다. user 를 주면 맡은 창고만.
     start 이상 end 이하(날짜). moved_at 은 시각이라 end 다음 날 0시 미만으로 자른다."""
     import datetime as dt
     from django.db.models import Q, Sum
@@ -35,7 +40,8 @@ def movement_rows(start, end):
     s = timezone.make_aware(dt.datetime.combine(start, dt.time()), tz)
     e = timezone.make_aware(dt.datetime.combine(end + dt.timedelta(days=1), dt.time()), tz)
     before, within = Q(moved_at__lt=s), Q(moved_at__gte=s, moved_at__lt=e)
-    return (StockLedger.objects.filter(moved_at__lt=e)
+    qs = StockLedger.objects.filter(moved_at__lt=e)
+    return ((wh_scoped(qs, user) if user else qs)
             .values('item__code', 'item__name', 'warehouse__name')
             .annotate(open_qty=Sum('qty', filter=before, default=0),
                       open_amt=Sum('amount', filter=before, default=0),
@@ -56,7 +62,7 @@ def movement(request):
         end = dt.date.fromisoformat(request.GET.get('end') or today.isoformat())
     except ValueError:
         start, end = today.replace(day=1), today
-    rows = list(movement_rows(start, end))
+    rows = list(movement_rows(start, end, request.user))
     if request.GET.get('xlsx'):
         from urllib.parse import quote
         from common.excel import xlsx_response

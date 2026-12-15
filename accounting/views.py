@@ -167,6 +167,7 @@ def reconcile(request):
     rows = [[c, n, b, w, b - w] for c, n, b, w in reports.reconcile_books()]
     note = ('회계를 아직 시작하지 않았습니다.' if acc.book_start() is None else
             '장부와 업무 데이터가 다른 줄입니다. 원인을 찾아야 회계 마감을 할 수 있습니다.' if rows else '장부와 업무 데이터가 모두 맞습니다.')
+    note += ' 누가 거래를 확정하는 순간에 열면 잠깐 다르게 보일 수 있으니, 차이가 나오면 먼저 다시 열어 보세요.' if rows else ''
     return show_list(request, '장부 대사', ['계정', '이름', '장부', '업무', '차이'], rows, note=note)
 
 
