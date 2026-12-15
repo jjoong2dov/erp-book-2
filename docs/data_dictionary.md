@@ -641,6 +641,7 @@
 | received_qty | bigint | 아니오 | 0 |
 | item_id | bigint | 아니오 |  |
 | order_id | bigint | 아니오 |  |
+| request_line_id | bigint | 예 |  |
 
 제약:
 
@@ -650,6 +651,7 @@
 - `ck_po_line_received` CHECK (((received_qty >= 0) AND (received_qty <= qty)))
 - `purchase_purchaseorderline_line_no_check` CHECK ((line_no >= 0))
 - `purchase_purchaseord_order_id_ed8129c4_fk_purchase_` FOREIGN KEY (order_id) REFERENCES purchase_purchaseorder(id) DEFERRABLE INITIALLY DEFERRED
+- `purchase_purchaseord_request_line_id_76fdf2de_fk_purchase_` FOREIGN KEY (request_line_id) REFERENCES purchase_purchaserequestline(id) DEFERRABLE INITIALLY DEFERRED
 - `purchase_purchaseorderline_item_id_688062d2_fk_masters_item_id` FOREIGN KEY (item_id) REFERENCES masters_item(id) DEFERRABLE INITIALLY DEFERRED
 - `uq_po_line` UNIQUE (order_id, line_no)
 
@@ -657,6 +659,68 @@
 
 - `purchase_purchaseorderline_item_id_688062d2` btree (item_id)
 - `purchase_purchaseorderline_order_id_ed8129c4` btree (order_id)
+- `purchase_purchaseorderline_request_line_id_76fdf2de` btree (request_line_id)
+
+### purchase_purchaserequest
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| created_at | timestamp with time zone | 아니오 |  |
+| updated_at | timestamp with time zone | 아니오 |  |
+| dept_name | character varying(100) | 아니오 |  |
+| doc_no | character varying(20) | 아니오 |  |
+| request_date | date | 아니오 |  |
+| need_by | date | 예 |  |
+| status | character varying(10) | 아니오 | 'DRAFT'::character varying |
+| est_total | bigint | 아니오 | 0 |
+| memo | character varying(200) | 아니오 |  |
+| created_by_id | bigint | 예 |  |
+| dept_id | bigint | 예 |  |
+| updated_by_id | bigint | 예 |  |
+
+제약:
+
+- `ck_pr_est_total` CHECK ((est_total >= 0))
+- `ck_pr_status` CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'SUBMITTED'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'CLOSED'::character varying, 'CANCELED'::character varying])::text[])))
+- `purchase_purchasereq_created_by_id_b6b39778_fk_accounts_` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `purchase_purchasereq_dept_id_461b700a_fk_accounts_` FOREIGN KEY (dept_id) REFERENCES accounts_department(id) DEFERRABLE INITIALLY DEFERRED
+- `purchase_purchasereq_updated_by_id_0f3b2851_fk_accounts_` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `purchase_purchaserequest_doc_no_key` UNIQUE (doc_no)
+
+인덱스:
+
+- `purchase_purchaserequest_created_by_id_b6b39778` btree (created_by_id)
+- `purchase_purchaserequest_dept_id_461b700a` btree (dept_id)
+- `purchase_purchaserequest_doc_no_f0894356_like` btree (doc_no varchar_pattern_ops)
+- `purchase_purchaserequest_updated_by_id_0f3b2851` btree (updated_by_id)
+
+### purchase_purchaserequestline
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| line_no | smallint | 아니오 |  |
+| item_name | character varying(100) | 아니오 |  |
+| qty | bigint | 아니오 |  |
+| est_price | bigint | 아니오 |  |
+| ordered_qty | bigint | 아니오 | 0 |
+| item_id | bigint | 아니오 |  |
+| request_id | bigint | 아니오 |  |
+
+제약:
+
+- `ck_pr_line_ordered` CHECK (((ordered_qty >= 0) AND (ordered_qty <= qty)))
+- `ck_pr_line_qty` CHECK ((qty > 0))
+- `purchase_purchaserequestline_line_no_check` CHECK ((line_no >= 0))
+- `purchase_purchasereq_item_id_a0894683_fk_masters_i` FOREIGN KEY (item_id) REFERENCES masters_item(id) DEFERRABLE INITIALLY DEFERRED
+- `purchase_purchasereq_request_id_b19d6d15_fk_purchase_` FOREIGN KEY (request_id) REFERENCES purchase_purchaserequest(id) DEFERRABLE INITIALLY DEFERRED
+- `uq_pr_line` UNIQUE (request_id, line_no)
+
+인덱스:
+
+- `purchase_purchaserequestline_item_id_a0894683` btree (item_id)
+- `purchase_purchaserequestline_request_id_b19d6d15` btree (request_id)
 
 ### purchase_receipt
 
@@ -885,24 +949,32 @@
 | order_id | bigint | 예 |  |
 | updated_by_id | bigint | 예 |  |
 | kind | character varying(10) | 아니오 | 'PO'::character varying |
+| expense_id | bigint | 예 |  |
+| request_id | bigint | 예 |  |
 
 제약:
 
 - `approval_approvaldoc_current_step_check` CHECK ((current_step >= 0))
 - `ck_approval_status` CHECK (((status)::text = ANY ((ARRAY['IN_PROGRESS'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'RECALLED'::character varying])::text[])))
-- `ck_approval_target` CHECK ((((kind)::text = 'PO'::text) AND (order_id IS NOT NULL)))
+- `ck_approval_target` CHECK ((((expense_id IS NULL) AND ((kind)::text = 'PO'::text) AND (order_id IS NOT NULL) AND (request_id IS NULL)) OR ((expense_id IS NULL) AND ((kind)::text = 'PR'::text) AND (order_id IS NULL) AND (request_id IS NOT NULL)) OR ((expense_id IS NOT NULL) AND ((kind)::text = 'EX'::text) AND (order_id IS NULL) AND (request_id IS NULL))))
 - `approval_approvaldoc_created_by_id_f1b59d73_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 - `approval_approvaldoc_drafter_id_d0edc2a7_fk_accounts_user_id` FOREIGN KEY (drafter_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `approval_approvaldoc_expense_id_acb36422_fk_finance_expense_id` FOREIGN KEY (expense_id) REFERENCES finance_expense(id) DEFERRABLE INITIALLY DEFERRED
 - `approval_approvaldoc_order_id_71c3ee46_fk_purchase_` FOREIGN KEY (order_id) REFERENCES purchase_purchaseorder(id) DEFERRABLE INITIALLY DEFERRED
+- `approval_approvaldoc_request_id_e4eaba63_fk_purchase_` FOREIGN KEY (request_id) REFERENCES purchase_purchaserequest(id) DEFERRABLE INITIALLY DEFERRED
 - `approval_approvaldoc_updated_by_id_8284f6e6_fk_accounts_user_id` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 
 인덱스:
 
 - `approval_approvaldoc_created_by_id_f1b59d73` btree (created_by_id)
 - `approval_approvaldoc_drafter_id_d0edc2a7` btree (drafter_id)
+- `approval_approvaldoc_expense_id_acb36422` btree (expense_id)
 - `approval_approvaldoc_order_id_71c3ee46` btree (order_id)
+- `approval_approvaldoc_request_id_e4eaba63` btree (request_id)
 - `approval_approvaldoc_updated_by_id_8284f6e6` btree (updated_by_id)
+- `uq_one_open_approval_per_ex` btree (expense_id) WHERE ((status)::text = 'IN_PROGRESS'::text)
 - `uq_one_open_approval_per_po` btree (order_id) WHERE ((status)::text = 'IN_PROGRESS'::text)
+- `uq_one_open_approval_per_pr` btree (request_id) WHERE ((status)::text = 'IN_PROGRESS'::text)
 
 ### approval_approvalhistory
 
@@ -1036,6 +1108,46 @@
 
 ## 재무
 
+### finance_expense
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| created_at | timestamp with time zone | 아니오 |  |
+| updated_at | timestamp with time zone | 아니오 |  |
+| dept_name | character varying(100) | 아니오 |  |
+| doc_no | character varying(20) | 아니오 |  |
+| expense_date | date | 아니오 |  |
+| title | character varying(100) | 아니오 |  |
+| amount | bigint | 아니오 |  |
+| status | character varying(10) | 아니오 | 'DRAFT'::character varying |
+| created_by_id | bigint | 예 |  |
+| dept_id | bigint | 예 |  |
+| payee_id | bigint | 아니오 |  |
+| payment_id | bigint | 예 |  |
+| updated_by_id | bigint | 예 |  |
+
+제약:
+
+- `ck_expense_amount` CHECK ((amount > 0))
+- `ck_expense_paid` CHECK ((((payment_id IS NOT NULL) AND ((status)::text = 'PAID'::text)) OR ((NOT ((status)::text = 'PAID'::text)) AND (payment_id IS NULL))))
+- `ck_expense_status` CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'SUBMITTED'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'PAID'::character varying, 'CANCELED'::character varying])::text[])))
+- `finance_expense_created_by_id_913042dd_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `finance_expense_dept_id_6bf1e513_fk_accounts_department_id` FOREIGN KEY (dept_id) REFERENCES accounts_department(id) DEFERRABLE INITIALLY DEFERRED
+- `finance_expense_payee_id_7fdbf530_fk_masters_partner_id` FOREIGN KEY (payee_id) REFERENCES masters_partner(id) DEFERRABLE INITIALLY DEFERRED
+- `finance_expense_payment_id_2cdb2303_fk_finance_payment_id` FOREIGN KEY (payment_id) REFERENCES finance_payment(id) DEFERRABLE INITIALLY DEFERRED
+- `finance_expense_updated_by_id_04ce506e_fk_accounts_user_id` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `finance_expense_doc_no_key` UNIQUE (doc_no)
+- `finance_expense_payment_id_key` UNIQUE (payment_id)
+
+인덱스:
+
+- `finance_expense_created_by_id_913042dd` btree (created_by_id)
+- `finance_expense_dept_id_6bf1e513` btree (dept_id)
+- `finance_expense_doc_no_59825467_like` btree (doc_no varchar_pattern_ops)
+- `finance_expense_payee_id_7fdbf530` btree (payee_id)
+- `finance_expense_updated_by_id_04ce506e` btree (updated_by_id)
+
 ### finance_partneropeningbalance
 
 | 컬럼 | 자료형 | NULL | 기본값 |
@@ -1080,11 +1192,13 @@
 | created_by_id | bigint | 예 |  |
 | partner_id | bigint | 아니오 |  |
 | updated_by_id | bigint | 예 |  |
+| purpose | character varying(8) | 아니오 | 'TRADE'::character varying |
 
 제약:
 
 - `ck_payment_allocated` CHECK (((allocated >= 0) AND (allocated <= amount)))
 - `ck_payment_amount` CHECK ((amount > 0))
+- `ck_payment_purpose` CHECK ((((purpose)::text = 'TRADE'::text) OR ((allocated = 0) AND ((kind)::text = 'OUT'::text) AND ((purpose)::text = 'EXPENSE'::text))))
 - `finance_payment_created_by_id_d7a8491e_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 - `finance_payment_partner_id_0f3a305c_fk_masters_partner_id` FOREIGN KEY (partner_id) REFERENCES masters_partner(id) DEFERRABLE INITIALLY DEFERRED
 - `finance_payment_updated_by_id_447739da_fk_accounts_user_id` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED

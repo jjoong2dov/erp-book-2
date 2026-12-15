@@ -13,8 +13,9 @@
 {% if by_rule %}<div class="col-md-6 small text-muted align-self-center">결재선은 금액에 따라 규칙대로 정해집니다.</div>
 {% else %}{% for i in "123" %}<div class="col-md-2"><select class="form-select form-select-sm" name="approver"><option value="">{{ i }}번 결재자</option>
 {% for u in approvers %}<option value="{{ u.pk }}">{{ u.username }}</option>{% endfor %}</select></div>{% endfor %}{% endif %}
-<div class="col-md-4"><input class="form-control form-control-sm" name="comment" placeholder="의견"></div>
-<div class="col-md-2"><button class="btn btn-sm btn-primary">올리기</button></div></form></div></div>
+<div class="col-md-4"><input class="form-control form-control-sm" name="comment" maxlength="130" placeholder="의견"></div>
+<div class="col-md-2"><button class="btn btn-sm btn-primary">올리기</button></div></form>
+{% if perms.purchase.change_purchaseorder %}<form method="post" action="{% url 'po_cancel' po.pk %}" class="mt-2">{% csrf_token %}<button class="btn btn-sm btn-outline-danger">발주 취소</button></form>{% endif %}</div></div>
 {% endif %}
 
 {% if po.status == 'APPROVED' %}

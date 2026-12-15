@@ -8,10 +8,12 @@ from django.utils import timezone
 
 from accounts.models import Department, User
 from approval.models import ApprovalDoc, ApprovalRule
+from finance.models import Expense, Payment
 from hr.models import Employee, Holiday
 from inventory.doc_services import adjust
 from masters.models import Item, Partner, Warehouse
 from purchase import services as ps
+from purchase.models import PurchaseOrder, PurchaseRequest
 
 
 PW = 'demo-pass-2027'
@@ -84,8 +86,8 @@ class ScreenTest(TestCase):
     def test_lists_open_for_their_role(self):
         for user, names in {
             'seo': ['dept_tree', 'employee_list', 'holiday_list', 'rule_list', 'approver_change'],
-            'choi': [],
-            'han': [],
+            'choi': ['expense_list'],
+            'han': ['request_list'],
         }.items():
             self.go(user)
             for n in names:
@@ -145,3 +147,40 @@ class ScreenTest(TestCase):
         self.post('delegation_new', bad='자기 자신', delegate=self.u['lee'].pk, start=day, end=day)
         self.post('delegation_new', ok='→', delegate=self.u['han'].pk, start=day, end=day)
         self.post('delegation_new', bad='기간이 겹칩니다', delegate=self.u['han'].pk, start=day, end=day)
+    # ---- 8장 ----
+
+    def test_request_to_order(self):
+        self.go('park')
+        self.post('request_new', bad='품목이 하나 이상', request_date='2026-03-02', **self.lines())
+        self.post('request_new', ok='결재를 올리세요', request_date='2026-03-02', memo='판촉용',
+                  **self.lines(dict(item=self.item.pk, qty=100, price=6000)))
+        r = PurchaseRequest.objects.get()
+        self.go('han')                                                       # 전체 범위라 보이지만, 발주 권한은 없다
+        self.assertEqual(self.client.post(reverse('request_convert', args=[r.pk])).status_code, 403)
+        self.go('kim')                                                       # 승인 전 남의 부서 요청은 구매 담당에게도 안 보인다
+        self.assertEqual(self.client.get(reverse('request_detail', args=[r.pk])).status_code, 404)
+        self.go('park')
+        self.post('request_submit', r.pk, ok='결재를 올렸습니다')
+        self.approve('ceo')                                                  # 부서장이 대표라 한 번만
+        self.go('kim')
+        l = r.lines.get()
+        self.post('request_convert', r.pk, bad='매입처 코드', partner='없음', day='2026-03-03', **{f'qty_{l.pk}': 1, f'price_{l.pk}': 1})
+        self.post('request_convert', r.pk, bad='남은 요청 수량', partner='V001', day='2026-03-03', **{f'qty_{l.pk}': 101, f'price_{l.pk}': 1})
+        self.post('request_convert', r.pk, ok='발주를 만들었습니다', partner='V001', day='2026-03-03',
+                  **{f'qty_{l.pk}': 60, f'price_{l.pk}': 5500})
+        self.assertEqual(PurchaseOrder.objects.get().total, 330_000)
+        l.refresh_from_db()
+        self.assertEqual(l.remaining, 40)
+
+    def test_expense_to_payment(self):
+        self.go('kim')
+        self.post('expense_new', ok='결재를 올리세요', day='2026-03-02', payee=self.v1.pk, title='프린터 수리', amount=80_000)
+        e = Expense.objects.get()
+        self.post('expense_submit', e.pk, ok='결재 중')
+        self.approve('lee')
+        self.go('kim')
+        self.assertEqual(self.client.post(reverse('expense_pay', args=[e.pk])).status_code, 403)
+        self.go('choi')
+        self.post('expense_pay', e.pk, ok='지급했습니다', day='2026-03-05')
+        self.post('expense_pay', e.pk, bad='지급할 수 없습니다', day='2026-03-05')
+        self.assertEqual(Payment.objects.count(), 1)

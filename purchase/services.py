@@ -69,7 +69,10 @@ def reject_order(po_id, user):
 @transaction.atomic
 def cancel_order(po_id, user):
     """작성·반려 상태의 발주만 취소한다. 확정된 발주는 거래처에 이미 보냈으므로 취소하지 않는다."""
-    return _change_status(po_id, ['DRAFT', 'REJECTED'], 'CANCELED', user, 'CANCEL')
+    po = _change_status(po_id, ['DRAFT', 'REJECTED'], 'CANCELED', user, 'CANCEL')
+    from .request_services import release_request_qty   # 2권 8장: 요청에서 온 수량 되돌리기
+    release_request_qty(po)
+    return po
 
 
 @transaction.atomic

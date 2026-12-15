@@ -16,6 +16,10 @@ class ApprovalDoc(Stamped):
     kind = models.CharField(max_length=10, default='PO', db_default='PO')
     order = models.ForeignKey('purchase.PurchaseOrder', on_delete=models.PROTECT, null=True, blank=True,
                               related_name='approvals')
+    request = models.ForeignKey('purchase.PurchaseRequest', on_delete=models.PROTECT, null=True, blank=True,
+                                related_name='approvals')
+    expense = models.ForeignKey('finance.Expense', on_delete=models.PROTECT, null=True, blank=True,
+                                related_name='approvals')
     title = models.CharField(max_length=200)
     drafter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
                                 related_name='drafted_approvals')
@@ -30,7 +34,15 @@ class ApprovalDoc(Stamped):
             models.CheckConstraint(condition=Q(status__in=['IN_PROGRESS', 'APPROVED',
                                                            'REJECTED', 'RECALLED']),
                                    name='ck_approval_status'),
-            models.CheckConstraint(condition=Q(kind='PO', order__isnull=False), name='ck_approval_target'),
+            # 종류에 맞는 칸 하나만 채운다(나머지는 비어야 한다)
+            models.CheckConstraint(condition=Q(kind='PO', order__isnull=False, request__isnull=True, expense__isnull=True) |
+                                   Q(kind='PR', order__isnull=True, request__isnull=False, expense__isnull=True) |
+                                   Q(kind='EX', order__isnull=True, request__isnull=True, expense__isnull=False),
+                                   name='ck_approval_target'),
+            models.UniqueConstraint(fields=['request'], condition=Q(status='IN_PROGRESS'),
+                                    name='uq_one_open_approval_per_pr'),
+            models.UniqueConstraint(fields=['expense'], condition=Q(status='IN_PROGRESS'),
+                                    name='uq_one_open_approval_per_ex'),
         ]
 
 

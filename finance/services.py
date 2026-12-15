@@ -70,7 +70,7 @@ def partner_balance(partner):
     recv = (ob.get('RECV', 0) + s(TradeVoucher.objects.filter(partner=partner, kind='SALES'), 'total')
             - s(Payment.objects.filter(partner=partner, kind='IN'), 'amount'))
     pay = (ob.get('PAY', 0) + s(TradeVoucher.objects.filter(partner=partner, kind='PURCHASE'), 'total')
-           - s(Payment.objects.filter(partner=partner, kind='OUT'), 'amount'))
+           - s(Payment.objects.filter(partner=partner, kind='OUT', purpose='TRADE'), 'amount'))
     return {'receivable': recv, 'payable': pay}
 
 
@@ -85,3 +85,62 @@ def close_period(yyyymm, user):
     if PeriodClose.objects.filter(yyyymm__gte=yyyymm).exists():
         raise BusinessError(f'{yyyymm[:4]}-{yyyymm[4:]} 은(는) 이미 마감되었습니다.')
     PeriodClose.objects.create(yyyymm=yyyymm, closed_by=user)
+
+
+# ---- 2권 8장: 지출 결의 ----
+
+@transaction.atomic
+def create_expense(day, payee, title, amount, user):
+    from .models import Expense
+    if amount <= 0:
+        raise BusinessError('금액은 0보다 커야 합니다.')
+    e = Expense.objects.create(doc_no=next_doc_no('EX', day), expense_date=day, payee=payee, title=title,
+                               amount=amount, created_by=user, updated_by=user, dept=user.department,
+                               dept_name=user.department.name if user.department_id else '')
+    audit(user, 'CREATE', e, after={'doc_no': e.doc_no, 'amount': amount})
+    return e
+
+
+def _expense_change(pk, allowed, new, user, action):
+    from .models import Expense
+    e = Expense.objects.select_for_update().get(pk=pk)
+    if e.status not in allowed:
+        raise BusinessError(f'{e.get_status_display()} 상태에서는 할 수 없습니다.')
+    before = e.status
+    e.status, e.updated_by = new, user
+    e.save(update_fields=['status', 'updated_by', 'updated_at'])
+    audit(user, action, e, before={'status': before}, after={'status': new})
+    return e
+
+
+def submit_expense(pk, user):
+    return _expense_change(pk, ['DRAFT', 'REJECTED'], 'SUBMITTED', user, 'SUBMIT')
+
+
+def approve_expense(pk, user):
+    return _expense_change(pk, ['SUBMITTED'], 'APPROVED', user, 'APPROVE')
+
+
+def reject_expense(pk, user):
+    return _expense_change(pk, ['SUBMITTED'], 'REJECTED', user, 'REJECT')
+
+
+def recall_expense(pk, user):
+    return _expense_change(pk, ['SUBMITTED'], 'DRAFT', user, 'RECALL')
+
+
+@transaction.atomic
+def pay_expense(pk, day, user, method_code='BANK'):
+    """승인된 지출 결의를 지급한다. 행 잠금 + payment 칸(1:1)으로 두 번 지급되지 않는다."""
+    from .models import Expense
+    e = Expense.objects.select_for_update().get(pk=pk)
+    if e.status != 'APPROVED':
+        raise BusinessError(f'{e.get_status_display()} 상태의 지출 결의는 지급할 수 없습니다.')
+    ensure_period_open(day)
+    p = Payment.objects.create(doc_no=next_doc_no('PY', day), kind='OUT', partner=e.payee, paid_date=day,
+                               amount=e.amount, method_code=method_code, memo=f'지출 결의 {e.doc_no} {e.title}',
+                               purpose='EXPENSE', created_by=user, updated_by=user)
+    e.payment, e.status, e.updated_by = p, 'PAID', user
+    e.save(update_fields=['payment', 'status', 'updated_by', 'updated_at'])
+    audit(user, 'PAYMENT', p, after={'expense': e.doc_no, 'amount': e.amount})
+    return p

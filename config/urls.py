@@ -7,11 +7,13 @@ from approval import rule_views as rv
 from approval import views as av
 from common import audit_views as adv
 from common import views as cv
+from finance import expense_views as ev
 from finance import views as fv
 from hr import views as hv
 from inventory import doc_views as dv
 from inventory import views as iv
 from masters import views as mv
+from purchase import request_views as rqv
 from purchase import views as pv
 from sales import views as sv
 
@@ -36,6 +38,7 @@ urlpatterns = [
     path('po/new/', pv.po_new, name='po_new'),
     path('po/<int:pk>/', pv.po_detail, name='po_detail'),
     path('po/<int:pk>/submit/', pv.po_submit, name='po_submit'),
+    path('po/<int:pk>/cancel/', pv.po_cancel, name='po_cancel'),
     path('po/<int:pk>/receipt/', pv.receipt_new, name='receipt_new'),
     path('receipt/<int:pk>/confirm/', pv.receipt_confirm, name='receipt_confirm'),
 
@@ -89,4 +92,14 @@ urlpatterns = [
     path('rules/approver/', rv.approver_change, name='approver_change'),
     path('delegations/', rv.delegation_list, name='delegation_list'),
     path('delegations/new/', rv.delegation_new, name='delegation_new'),
+    path('requests/', rqv.request_list, name='request_list'),                              # 8장
+    path('requests/new/', rqv.request_new, name='request_new'),
+    path('requests/<int:pk>/', rqv.request_detail, name='request_detail'),
+    path('requests/<int:pk>/submit/', rqv.request_submit, name='request_submit'),
+    path('requests/<int:pk>/convert/', rqv.request_convert, name='request_convert'),
+    path('expenses/', ev.expense_list, name='expense_list'),
+    path('expenses/new/', ev.expense_new, name='expense_new'),
+    path('expenses/<int:pk>/', ev.expense_detail, name='expense_detail'),
+    path('expenses/<int:pk>/submit/', ev.expense_submit, name='expense_submit'),
+    path('expenses/<int:pk>/pay/', ev.expense_pay, name='expense_pay'),
 ]

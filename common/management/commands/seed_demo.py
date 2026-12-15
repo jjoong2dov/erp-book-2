@@ -25,6 +25,8 @@ ROLES = {
                  'masters.view_item', 'masters.change_item', 'masters.add_item',
                  'masters.view_partnerprice', 'masters.add_partnerprice', 'masters.change_partnerprice'],
     # ---- 2권 ----
+    '직원': ['purchase.view_purchaserequest', 'purchase.add_purchaserequest', 'finance.view_expense',
+             'finance.add_expense'],
     '인사': ['accounts.view_department', 'accounts.change_department', 'hr.view_employee', 'hr.add_employee',
              'hr.change_employee', 'hr.view_holiday', 'hr.add_holiday', 'approval.view_approvalrule',
              'approval.add_approvalrule', 'approval.change_approvalrule', 'approval.change_approvalline'],
@@ -92,9 +94,11 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS('예제 데이터를 넣었습니다.'))
 
     def book2(self, depts):
-        """2권: 부서 트리·부서장, 직원. 이미 있으면 건드리지 않는다."""
+        """2권: 부서 트리·부서장, 결재선 규칙, 직원. 이미 있으면 건드리지 않는다."""
         import datetime as dt
 
+        from approval.models import ApprovalRule
+        from approval.services import add_rule
         from hr.models import Employee, WorkSchedule
         from hr.services import hire
         users = {u.username: u for u in User.objects.all()}
@@ -103,6 +107,10 @@ class Command(BaseCommand):
                 d.head = users[HEADS[code]]
                 d.parent = d.parent or (None if code == 'HQ' else depts['HQ'])     # 옮겨 둔 부서는 그대로
                 d.save(update_fields=['head', 'parent'])
+        have = set(ApprovalRule.objects.values_list('kind', flat=True))
+        for kind in {'PR', 'EX'} - have:
+            add_rule(kind, 0, 500_000, '50만 원 미만: 부서장', [('TEAM_HEAD', None)])
+            add_rule(kind, 500_000, None, '50만 원 이상: 부서장과 대표', [('TEAM_HEAD', None), ('USER', users['ceo'])])
         sch, _ = WorkSchedule.objects.get_or_create(code='NORMAL', defaults=dict(
             name='통상 근무', start_time=dt.time(9), end_time=dt.time(18), break_minutes=60))
         if not Employee.objects.exists():
