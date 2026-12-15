@@ -1740,7 +1740,7 @@
 
 제약:
 
-- `ck_leave_grant_days` CHECK ((days > (0)::numeric))
+- `ck_leave_grant_days` CHECK ((days >= (0)::numeric))
 - `ck_leave_grant_expire` CHECK ((expire_date > grant_date))
 - `hr_leavegrant_employee_id_020b0cfd_fk_hr_employee_id` FOREIGN KEY (employee_id) REFERENCES hr_employee(id) DEFERRABLE INITIALLY DEFERRED
 - `uq_leave_grant` UNIQUE (employee_id, kind, grant_date)
@@ -2027,7 +2027,7 @@
 
 제약:
 
-- `ck_payout_amount` CHECK ((amount > 0))
+- `ck_payout_amount` CHECK ((NOT (amount = 0)))
 - `payroll_payout_employee_id_1121d43a_fk_hr_employee_id` FOREIGN KEY (employee_id) REFERENCES hr_employee(id) DEFERRABLE INITIALLY DEFERRED
 - `payroll_payout_run_id_bd8471d3_fk_payroll_payrollrun_id` FOREIGN KEY (run_id) REFERENCES payroll_payrollrun(id) DEFERRABLE INITIALLY DEFERRED
 
@@ -2114,6 +2114,7 @@
 | 컬럼 | 자료형 | NULL | 기본값 |
 |---|---|---|---|
 | id | bigint | 아니오 |  |
+| hours | jsonb | 아니오 |  |
 | issued_at | timestamp with time zone | 아니오 |  |
 | first_viewed_at | timestamp with time zone | 예 |  |
 | employee_id | bigint | 아니오 |  |
