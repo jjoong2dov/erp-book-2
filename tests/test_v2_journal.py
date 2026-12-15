@@ -100,6 +100,8 @@ class AddLineWhilePostingTest(TransactionTestCase):
     """확정하는 중인 전표에 다른 사람이 줄을 끼워 넣으면, 확정이 끝난 뒤 거부된다(FOR SHARE 잠금)."""
 
     def test_insert_waits_then_fails(self):
+        from accounting.chart import ensure_chart
+        ensure_chart()          # TransactionTestCase 는 앞 시험이 표를 비워 둘 수 있다
         f = base()
         e = acc.create_entry(D, [('830', 1000, 0, None, ''), ('103', 0, 1000, None, '')], f['u1'], post=False)
         a830 = Account.objects.get(code='830')
