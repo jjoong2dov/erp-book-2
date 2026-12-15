@@ -10,13 +10,13 @@ from .models import Payment, PaymentAllocation, PartnerOpeningBalance, PeriodClo
 VAT_RATE = 10  # 부가가치세 10%, 원 미만 버림
 
 
-def ensure_period_open(day):
+def ensure_period_open(day, kind='TRADE'):
     """확정 함수의 트랜잭션 안에서 부른다. 마감 테이블에 SHARE 잠금을 걸어 두므로,
     확정이 끝날 때까지 마감(close_period)이 기다리고, 마감 중에 시작한 확정은 마감이 끝난 뒤 본다."""
     from django.db import connection
     with connection.cursor() as c:
         c.execute('LOCK TABLE finance_periodclose IN SHARE MODE')
-    if PeriodClose.objects.filter(yyyymm__gte=day.strftime('%Y%m')).exists():
+    if PeriodClose.objects.filter(kind=kind, yyyymm__gte=day.strftime('%Y%m')).exists():
         raise BusinessError(f'{day:%Y-%m} 은(는) 마감된 기간입니다.')
 
 
@@ -87,16 +87,48 @@ def partner_balance(partner):
 
 
 @transaction.atomic
-def close_period(yyyymm, user):
-    """월 마감. INSERT 는 진행 중인 확정(SHARE 잠금)이 모두 끝날 때까지 기다린다."""
+def close_period(yyyymm, user, kind='TRADE'):
+    """월 마감. INSERT 는 진행 중인 확정(SHARE 잠금)이 모두 끝날 때까지 기다린다.
+    2권 13장: kind 별로. 앞 단계가 마감되어야 다음 단계를 마감한다(BEFORE 표)."""
     if not re.fullmatch(r'[0-9]{6}', yyyymm) or int(yyyymm[:4]) < 1 or not 1 <= int(yyyymm[4:]) <= 12:
         raise BusinessError('마감할 달이 올바르지 않습니다.')
     # 마감끼리도 줄을 세운다. 이 잠금은 자기 자신과, 확정 쪽의 SHARE 잠금과 모두 부딪친다.
     with connection.cursor() as c:
         c.execute('LOCK TABLE finance_periodclose IN SHARE ROW EXCLUSIVE MODE')
-    if PeriodClose.objects.filter(yyyymm__gte=yyyymm).exists():
+    if PeriodClose.objects.filter(kind=kind, yyyymm__gte=yyyymm).exists():
         raise BusinessError(f'{yyyymm[:4]}-{yyyymm[4:]} 은(는) 이미 마감되었습니다.')
-    PeriodClose.objects.create(yyyymm=yyyymm, closed_by=user)
+    for need in CLOSE_BEFORE.get(kind, []):
+        if not PeriodClose.objects.filter(kind=need, yyyymm=yyyymm).exists():
+            raise BusinessError(f'{dict(PeriodClose.KINDS)[need]} 마감을 먼저 하세요.')
+    if kind == 'BOOKS':
+        from accounting.reports import check_before_close
+        check_before_close(yyyymm)
+    PeriodClose.objects.create(yyyymm=yyyymm, kind=kind, closed_by=user)
+
+
+# 2권 13장: 이 마감을 하려면 같은 달에 먼저 끝나 있어야 하는 마감
+CLOSE_BEFORE = {'PAYROLL': ['ATTEND'], 'BOOKS': ['TRADE', 'PAYROLL']}
+
+
+@transaction.atomic
+def reopen_period(yyyymm, user, kind, reason):
+    """마감 풀기(재무 책임자만). 그 종류의 가장 나중 마감만, 뒤 단계가 풀린 뒤에만 푼다."""
+    if not (user.is_superuser or user.has_perm('finance.delete_periodclose')):
+        raise BusinessError('마감을 풀 권한이 없습니다.')
+    if not reason:
+        raise BusinessError('마감을 푸는 이유를 적어 주세요.')
+    with connection.cursor() as c:
+        c.execute('LOCK TABLE finance_periodclose IN SHARE ROW EXCLUSIVE MODE')
+    pc = PeriodClose.objects.filter(kind=kind, yyyymm=yyyymm).first()
+    if pc is None:
+        raise BusinessError('마감되지 않은 달입니다.')
+    if PeriodClose.objects.filter(kind=kind, yyyymm__gt=yyyymm).exists():
+        raise BusinessError('뒤 달 마감부터 푸세요.')
+    later = [k for k, needs in CLOSE_BEFORE.items() if kind in needs]
+    if PeriodClose.objects.filter(kind__in=later, yyyymm=yyyymm).exists():
+        raise BusinessError('이 마감에 기대는 다음 단계 마감(회계 등)을 먼저 푸세요.')
+    pc.delete()
+    audit(user, 'REOPEN', user, after={'yyyymm': yyyymm, 'kind': kind, 'reason': reason})
 
 
 # ---- 2권 8장: 지출 결의 ----

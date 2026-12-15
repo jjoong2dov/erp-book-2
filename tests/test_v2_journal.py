@@ -59,7 +59,10 @@ class JournalTest(TestCase):
             acc.reverse_entry(e.pk, D, self.u)
 
     def test_closed_month(self):
-        fs.close_period('202703', self.u)
+        fs.close_period('202703', self.u)            # 업무 마감만으로는 결산 분개를 막지 않는다(13장)
+        acc.create_entry(D, [('830', 1000, 0, None, '결산 조정'), ('103', 0, 1000, None, '')], self.u)
+        for k in ('ATTEND', 'PAYROLL', 'BOOKS'):
+            fs.close_period('202703', self.u, kind=k)
         with self.assertRaisesMessage(BusinessError, '마감된 기간'):
             acc.create_entry(D, [('830', 1000, 0, None, ''), ('103', 0, 1000, None, '')], self.u)
 

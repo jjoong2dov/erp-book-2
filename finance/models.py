@@ -94,10 +94,20 @@ class PartnerOpeningBalance(Stamped):
 
 
 class PeriodClose(models.Model):
-    """월 마감. 마감한 달의 날짜로는 새 거래를 확정할 수 없다."""
-    yyyymm = models.CharField(max_length=6, unique=True)
+    """월 마감. 마감한 달의 날짜로는 새 거래를 확정할 수 없다.
+    2권 13장: 마감 종류(kind)를 나눈다. 업무(TRADE: 재고·거래·결제) → 근태(ATTEND) → 급여(PAYROLL) → 회계(BOOKS).
+    1권의 마감은 모두 TRADE 다."""
+    TRADE, ATTEND, PAYROLL, BOOKS = 'TRADE', 'ATTEND', 'PAYROLL', 'BOOKS'
+    KINDS = [(TRADE, '업무'), (ATTEND, '근태'), (PAYROLL, '급여'), (BOOKS, '회계')]
+    yyyymm = models.CharField(max_length=6)
+    kind = models.CharField(max_length=8, choices=KINDS, default=TRADE, db_default=TRADE)
     closed_at = models.DateTimeField(auto_now_add=True)
     closed_by = models.ForeignKey('accounts.User', on_delete=models.PROTECT, related_name='+')
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['yyyymm', 'kind'], name='uq_period_close'),
+                       models.CheckConstraint(condition=Q(kind__in=['TRADE', 'ATTEND', 'PAYROLL', 'BOOKS']),
+                                              name='ck_period_close_kind')]
 
 
 class Expense(Stamped, DeptStamped):
