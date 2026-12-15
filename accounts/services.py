@@ -13,6 +13,8 @@ def retire(user, day, by):
     from approval.models import ApprovalLine
     if by is not None and user.pk == by.pk:
         raise BusinessError('자기 자신을 퇴사 처리할 수 없습니다.')
+    if user.is_superuser and by is not None and not by.is_superuser:
+        raise BusinessError('관리자 계정은 관리자만 막을 수 있습니다.')
     if not user.is_active:
         raise BusinessError('이미 퇴사 처리된 사용자입니다.')
     user.is_active, user.retired_at = False, day

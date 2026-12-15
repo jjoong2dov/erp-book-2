@@ -7,6 +7,7 @@ from django.urls import get_resolver, reverse
 
 from accounts.models import Department, User
 from approval.models import ApprovalDoc
+from hr.models import Employee, Holiday
 from inventory.doc_services import adjust
 from masters.models import Item, Partner, Warehouse
 
@@ -23,6 +24,7 @@ class ScreenTest(TestCase):
     def setUpTestData(cls):
         call_command('seed_demo', password=PW, verbosity=0)
         cls.u = {u.username: u for u in User.objects.all()}
+        cls.emp = {e.user.username: e for e in Employee.objects.all()}
         cls.wh = Warehouse.objects.get(code='W1')
         cls.item = Item.objects.get(code='P001')
         cls.v1 = Partner.objects.get(code='V001')
@@ -63,7 +65,7 @@ class ScreenTest(TestCase):
         post_only_self = {'overtime_submit', 'leave_submit'}
         names = [p for p in get_resolver().url_patterns if getattr(p, 'name', None)]
         start = [p.name for p in names].index('dept_tree')
-        pk = self.u['kim'].pk
+        pk = self.emp['kim'].pk
         for p in names[start:]:
             kw = {k: ('x' if k == 'action' else pk) for k in p.pattern.converters}
             url = reverse(p.name, kwargs=kw)
@@ -79,7 +81,7 @@ class ScreenTest(TestCase):
 
     def test_lists_open_for_their_role(self):
         for user, names in {
-            'seo': ['dept_tree'],
+            'seo': ['dept_tree', 'employee_list', 'holiday_list'],
             'choi': [],
             'han': [],
         }.items():
@@ -98,3 +100,19 @@ class ScreenTest(TestCase):
         buy.refresh_from_db()
         self.assertEqual(buy.parent, hq)
         self.post('dept_edit', buy.pk, bad='사용 중지할 수 없습니다', code='BUY', name='구매팀', parent=hq.pk)
+
+    def test_hire_move_retire_holiday(self):
+        self.go('seo')
+        logi, sales = (Department.objects.get(code=c).pk for c in ('LOGI', 'SALES'))
+        data = dict(emp_no='E050', name='신입', department=logi, hire_date='2026-03-02', schedule=self.emp['kim'].schedule_id)
+        self.post('employee_new', ok='E050 신입', **data)
+        self.post('employee_new', bad='이미 있는 값', **data)
+        e = Employee.objects.get(emp_no='E050')
+        self.post('employee_move', e.pk, bad='옮길 부서를 고르세요', kind='MOVE', start='2026-06-01')
+        self.post('employee_move', e.pk, ok='영업팀', kind='MOVE', department=sales, start='2026-06-01')
+        self.post('employee_move', e.pk, ok='개인 사정', kind='ABSENCE', start='2026-07-01', end='2026-07-10', reason='개인 사정')
+        self.post('employee_retire', e.pk, bad='날짜를 고르세요', day='')
+        self.post('employee_retire', e.pk, ok='퇴사 처리했습니다', day='2026-08-31')
+        self.post('holiday_new', ok='창립 기념일', day='2026-09-09', name='창립 기념일', kind='COMPANY')
+        self.post('holiday_new', bad='이미 등록한', day='2026-09-09', name='두 번', kind='COMPANY')
+        self.assertEqual(Holiday.objects.filter(day='2026-09-09').count(), 1)

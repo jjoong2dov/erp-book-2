@@ -25,7 +25,8 @@ ROLES = {
                  'masters.view_item', 'masters.change_item', 'masters.add_item',
                  'masters.view_partnerprice', 'masters.add_partnerprice', 'masters.change_partnerprice'],
     # ---- 2권 ----
-    '인사': ['accounts.view_department', 'accounts.change_department'],
+    '인사': ['accounts.view_department', 'accounts.change_department', 'hr.view_employee', 'hr.add_employee',
+             'hr.change_employee', 'hr.view_holiday', 'hr.add_holiday'],
 }
 # (아이디, 성, 이름, 부서, 역할들, 데이터 범위)
 USERS = [
@@ -90,7 +91,18 @@ class Command(BaseCommand):
 
     def book2(self, depts):
         """2권: 부서 트리, 직원. 이미 있으면 건드리지 않는다."""
+        import datetime as dt
+
+        from hr.models import Employee, WorkSchedule
+        from hr.services import hire
+        users = {u.username: u for u in User.objects.all()}
         for code, d in depts.items():
             if d.parent_id is None and code != 'HQ':
                 d.parent = depts['HQ']
                 d.save(update_fields=['parent'])
+        sch, _ = WorkSchedule.objects.get_or_create(code='NORMAL', defaults=dict(
+            name='통상 근무', start_time=dt.time(9), end_time=dt.time(18), break_minutes=60))
+        if not Employee.objects.exists():
+            for n, un in enumerate(['lee', 'kim', 'park', 'han', 'choi', 'seo'], 1):
+                u = users[un]
+                hire(f'E{n:03}', f'{u.last_name}{u.first_name}', u.department, dt.date(2026, 1, 5), sch, users['admin'], user=u)

@@ -7,6 +7,7 @@ from approval import views as av
 from common import audit_views as adv
 from common import views as cv
 from finance import views as fv
+from hr import views as hv
 from inventory import doc_views as dv
 from inventory import views as iv
 from masters import views as mv
@@ -73,4 +74,11 @@ urlpatterns = [
     path('depts/', dep.dept_tree, name='dept_tree'),                                       # 4장
     path('depts/new/', dep.dept_edit, name='dept_new'),
     path('depts/<int:pk>/', dep.dept_edit, name='dept_edit'),
+    path('employees/', hv.employee_list, name='employee_list'),                            # 5장
+    path('employees/new/', hv.employee_new, name='employee_new'),
+    path('employees/<int:pk>/', hv.employee_detail, name='employee_detail'),
+    path('employees/<int:pk>/move/', hv.employee_move, name='employee_move'),
+    path('employees/<int:pk>/retire/', hv.employee_retire, name='employee_retire'),
+    path('holidays/', hv.holiday_list, name='holiday_list'),
+    path('holidays/new/', hv.holiday_new, name='holiday_new'),
 ]

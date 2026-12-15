@@ -1,4 +1,6 @@
 """2권 4장 화면: 부서 트리와 옮기기."""
+import datetime as dt
+
 from django import forms
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -6,6 +8,7 @@ from django.urls import reverse
 from common.screens import Pick, form_page, show_list
 from common.services import BusinessError, audit
 from common.web import guarded
+from hr.models import DeptAssignment
 
 from . import services as sv
 from .models import Department
@@ -54,6 +57,9 @@ def dept_edit(request, pk=None):
         sv.lock_departments()
         if d and not c['is_active'] and (d.members.filter(is_active=True).exists() or d.children.filter(is_active=True).exists()):
             raise BusinessError('사람이나 아래 부서가 있는 부서는 사용 중지할 수 없습니다.')
+        if d and not c['is_active'] and DeptAssignment.objects.filter(department=d, period__endswith__gt=dt.date.today()).union(
+                DeptAssignment.objects.filter(department=d, period__endswith=None)).exists():
+            raise BusinessError('이 부서에 소속된(또는 발령이 잡힌) 직원이 있어 사용 중지할 수 없습니다.')   # 계정 없는 직원도 본다
         if d is None:
             d = Department.objects.create(code=c['code'], name=c['name'], is_active=c['is_active'])
             audit(request.user, 'CREATE', d, after={'code': d.code})

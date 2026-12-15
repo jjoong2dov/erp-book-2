@@ -1087,3 +1087,130 @@
 - `finance_tradevoucher_updated_by_id_f41e497e` btree (updated_by_id)
 - `ix_voucher_partner` btree (partner_id, kind, voucher_date)
 
+## 인사·근태
+
+### hr_deptassignment
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| created_at | timestamp with time zone | 아니오 |  |
+| updated_at | timestamp with time zone | 아니오 |  |
+| period | daterange | 아니오 |  |
+| created_by_id | bigint | 예 |  |
+| department_id | bigint | 아니오 |  |
+| updated_by_id | bigint | 예 |  |
+| employee_id | bigint | 아니오 |  |
+
+제약:
+
+- `hr_deptassignment_created_by_id_78725ae7_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `hr_deptassignment_department_id_b272b9a6_fk_accounts_` FOREIGN KEY (department_id) REFERENCES accounts_department(id) DEFERRABLE INITIALLY DEFERRED
+- `hr_deptassignment_employee_id_f1b8afa1_fk_hr_employee_id` FOREIGN KEY (employee_id) REFERENCES hr_employee(id) DEFERRABLE INITIALLY DEFERRED
+- `hr_deptassignment_updated_by_id_a8352dce_fk_accounts_user_id` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `ex_assignment_period` EXCLUDE USING gist (employee_id WITH =, period WITH &&)
+
+인덱스:
+
+- `hr_deptassignment_created_by_id_78725ae7` btree (created_by_id)
+- `hr_deptassignment_department_id_b272b9a6` btree (department_id)
+- `hr_deptassignment_employee_id_f1b8afa1` btree (employee_id)
+- `hr_deptassignment_updated_by_id_a8352dce` btree (updated_by_id)
+
+### hr_employee
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| created_at | timestamp with time zone | 아니오 |  |
+| updated_at | timestamp with time zone | 아니오 |  |
+| emp_no | character varying(20) | 아니오 |  |
+| name | character varying(50) | 아니오 |  |
+| position_code | character varying(30) | 아니오 |  |
+| hire_date | date | 아니오 |  |
+| retire_date | date | 예 |  |
+| created_by_id | bigint | 예 |  |
+| updated_by_id | bigint | 예 |  |
+| user_id | bigint | 예 |  |
+| schedule_id | bigint | 아니오 |  |
+
+제약:
+
+- `ck_employee_dates` CHECK (((retire_date IS NULL) OR (retire_date >= hire_date)))
+- `hr_employee_created_by_id_563f7f03_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `hr_employee_schedule_id_d3aaffc2_fk_hr_workschedule_id` FOREIGN KEY (schedule_id) REFERENCES hr_workschedule(id) DEFERRABLE INITIALLY DEFERRED
+- `hr_employee_updated_by_id_72b1581f_fk_accounts_user_id` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `hr_employee_user_id_0b2d424f_fk_accounts_user_id` FOREIGN KEY (user_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `hr_employee_emp_no_key` UNIQUE (emp_no)
+- `hr_employee_user_id_key` UNIQUE (user_id)
+
+인덱스:
+
+- `hr_employee_created_by_id_563f7f03` btree (created_by_id)
+- `hr_employee_emp_no_b1268aae_like` btree (emp_no varchar_pattern_ops)
+- `hr_employee_schedule_id_d3aaffc2` btree (schedule_id)
+- `hr_employee_updated_by_id_72b1581f` btree (updated_by_id)
+
+### hr_holiday
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| day | date | 아니오 |  |
+| name | character varying(50) | 아니오 |  |
+| kind | character varying(8) | 아니오 |  |
+
+제약:
+
+- `ck_holiday_kind` CHECK (((kind)::text = ANY ((ARRAY['PUBLIC'::character varying, 'COMPANY'::character varying])::text[])))
+- `hr_holiday_day_key` UNIQUE (day)
+
+### hr_leaveofabsence
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| created_at | timestamp with time zone | 아니오 |  |
+| updated_at | timestamp with time zone | 아니오 |  |
+| period | daterange | 아니오 |  |
+| reason | character varying(100) | 아니오 |  |
+| created_by_id | bigint | 예 |  |
+| employee_id | bigint | 아니오 |  |
+| updated_by_id | bigint | 예 |  |
+
+제약:
+
+- `hr_leaveofabsence_created_by_id_1a409591_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `hr_leaveofabsence_employee_id_82835396_fk_hr_employee_id` FOREIGN KEY (employee_id) REFERENCES hr_employee(id) DEFERRABLE INITIALLY DEFERRED
+- `hr_leaveofabsence_updated_by_id_607ad2f0_fk_accounts_user_id` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `ex_absence_period` EXCLUDE USING gist (employee_id WITH =, period WITH &&)
+
+인덱스:
+
+- `hr_leaveofabsence_created_by_id_1a409591` btree (created_by_id)
+- `hr_leaveofabsence_employee_id_82835396` btree (employee_id)
+- `hr_leaveofabsence_updated_by_id_607ad2f0` btree (updated_by_id)
+
+### hr_workschedule
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| code | character varying(20) | 아니오 |  |
+| name | character varying(50) | 아니오 |  |
+| start_time | time without time zone | 아니오 |  |
+| end_time | time without time zone | 아니오 |  |
+| break_minutes | smallint | 아니오 |  |
+| workdays | character varying(7) | 아니오 |  |
+
+제약:
+
+- `ck_schedule_time` CHECK ((end_time > start_time))
+- `ck_schedule_workdays` CHECK (((workdays)::text ~ '^[01]{7}$'::text))
+- `hr_workschedule_break_minutes_check` CHECK ((break_minutes >= 0))
+- `hr_workschedule_code_key` UNIQUE (code)
+
+인덱스:
+
+- `hr_workschedule_code_400f1b09_like` btree (code varchar_pattern_ops)
+
