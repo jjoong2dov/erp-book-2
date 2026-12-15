@@ -25,16 +25,19 @@
 | name | character varying(100) | 아니오 |  |
 | is_active | boolean | 아니오 | true |
 | parent_id | bigint | 예 |  |
+| head_id | bigint | 예 |  |
 
 제약:
 
 - `ck_dept_not_own_parent` CHECK ((NOT ((parent_id = id) AND (parent_id IS NOT NULL))))
+- `accounts_department_head_id_d5b22056_fk_accounts_user_id` FOREIGN KEY (head_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 - `accounts_department_parent_id_1cf3cf29_fk_accounts_` FOREIGN KEY (parent_id) REFERENCES accounts_department(id) DEFERRABLE INITIALLY DEFERRED
 - `accounts_department_code_key` UNIQUE (code)
 
 인덱스:
 
 - `accounts_department_code_ca047dbc_like` btree (code varchar_pattern_ops)
+- `accounts_department_head_id_d5b22056` btree (head_id)
 - `accounts_department_parent_id_1cf3cf29` btree (parent_id)
 
 ### accounts_user
@@ -848,6 +851,25 @@
 
 ## 결재
 
+### approval_approvalcc
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| doc_id | bigint | 아니오 |  |
+| user_id | bigint | 아니오 |  |
+
+제약:
+
+- `approval_approvalcc_doc_id_0b7b7828_fk_approval_approvaldoc_id` FOREIGN KEY (doc_id) REFERENCES approval_approvaldoc(id) DEFERRABLE INITIALLY DEFERRED
+- `approval_approvalcc_user_id_cf6b0892_fk_accounts_user_id` FOREIGN KEY (user_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `uq_approval_cc` UNIQUE (doc_id, user_id)
+
+인덱스:
+
+- `approval_approvalcc_doc_id_0b7b7828` btree (doc_id)
+- `approval_approvalcc_user_id_cf6b0892` btree (user_id)
+
 ### approval_approvaldoc
 
 | 컬럼 | 자료형 | NULL | 기본값 |
@@ -914,18 +936,59 @@
 | comment | character varying(200) | 아니오 |  |
 | approver_id | bigint | 아니오 |  |
 | doc_id | bigint | 아니오 |  |
+| acted_by_id | bigint | 예 |  |
 
 제약:
 
 - `approval_approvalline_step_check` CHECK ((step >= 0))
 - `approval_approvallin_doc_id_364ee502_fk_approval_` FOREIGN KEY (doc_id) REFERENCES approval_approvaldoc(id) DEFERRABLE INITIALLY DEFERRED
+- `approval_approvalline_acted_by_id_620c85ba_fk_accounts_user_id` FOREIGN KEY (acted_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 - `approval_approvalline_approver_id_05605155_fk_accounts_user_id` FOREIGN KEY (approver_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 - `uq_approval_step` UNIQUE (doc_id, step)
 
 인덱스:
 
+- `approval_approvalline_acted_by_id_620c85ba` btree (acted_by_id)
 - `approval_approvalline_approver_id_05605155` btree (approver_id)
 - `approval_approvalline_doc_id_364ee502` btree (doc_id)
+
+### approval_approvalrule
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| kind | character varying(10) | 아니오 |  |
+| min_amount | bigint | 아니오 |  |
+| max_amount | bigint | 예 |  |
+| name | character varying(50) | 아니오 |  |
+| is_active | boolean | 아니오 |  |
+
+제약:
+
+- `ck_rule_amount` CHECK (((max_amount IS NULL) OR (max_amount > min_amount)))
+
+### approval_approvalrulestep
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| step | smallint | 아니오 |  |
+| who | character varying(10) | 아니오 |  |
+| rule_id | bigint | 아니오 |  |
+| user_id | bigint | 예 |  |
+
+제약:
+
+- `approval_approvalrulestep_step_check` CHECK ((step >= 0))
+- `ck_rule_step_who` CHECK ((((user_id IS NOT NULL) AND ((who)::text = 'USER'::text)) OR ((user_id IS NULL) AND ((who)::text = ANY ((ARRAY['TEAM_HEAD'::character varying, 'UPPER_HEAD'::character varying])::text[])))))
+- `approval_approvalrul_rule_id_ff12e3f5_fk_approval_` FOREIGN KEY (rule_id) REFERENCES approval_approvalrule(id) DEFERRABLE INITIALLY DEFERRED
+- `approval_approvalrulestep_user_id_713611f9_fk_accounts_user_id` FOREIGN KEY (user_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `uq_rule_step` UNIQUE (rule_id, step)
+
+인덱스:
+
+- `approval_approvalrulestep_rule_id_ff12e3f5` btree (rule_id)
+- `approval_approvalrulestep_user_id_713611f9` btree (user_id)
 
 ### approval_attachment
 
@@ -948,6 +1011,28 @@
 
 - `approval_attachment_doc_id_3b2bcc9c` btree (doc_id)
 - `approval_attachment_uploader_id_4bd4eb87` btree (uploader_id)
+
+### approval_delegation
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| period | daterange | 아니오 |  |
+| created_at | timestamp with time zone | 아니오 |  |
+| delegate_id | bigint | 아니오 |  |
+| owner_id | bigint | 아니오 |  |
+
+제약:
+
+- `ck_delegation_not_self` CHECK ((NOT (owner_id = delegate_id)))
+- `approval_delegation_delegate_id_2543c2b1_fk_accounts_user_id` FOREIGN KEY (delegate_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `approval_delegation_owner_id_453be244_fk_accounts_user_id` FOREIGN KEY (owner_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `ex_delegation_period` EXCLUDE USING gist (owner_id WITH =, period WITH &&)
+
+인덱스:
+
+- `approval_delegation_delegate_id_2543c2b1` btree (delegate_id)
+- `approval_delegation_owner_id_453be244` btree (owner_id)
 
 ## 재무
 

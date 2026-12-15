@@ -38,6 +38,11 @@
     </ul></li>
    {% endif %}
    <li class="nav-item"><a class="nav-link" href="{% url 'approval_inbox' %}">결재함</a></li>
+   <li class="nav-item dropdown"><a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">신청</a>
+    <ul class="dropdown-menu">
+    <li><a class="dropdown-item" href="{% url 'delegation_list' %}">결재 위임</a></li>
+    {% if perms.approval.view_approvalrule %}<li><a class="dropdown-item" href="{% url 'rule_list' %}">결재선 규칙</a></li>{% endif %}
+    </ul></li>
    {% if perms.hr.view_employee %}
    <li class="nav-item dropdown"><a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">인사</a>
     <ul class="dropdown-menu">

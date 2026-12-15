@@ -18,6 +18,7 @@ class Kind:
     approved: Callable       # (id, user) 마지막 승인 때
     rejected: Callable       # (id, user)
     recalled: Callable       # (id, user)
+    amount: Callable = lambda t: 0   # (대상) -> 결재선 규칙을 고를 금액
     facts: Callable = lambda t: []   # (대상) -> 결재 화면에 보일 [(이름, 값)]
 
 

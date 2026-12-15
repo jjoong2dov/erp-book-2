@@ -2,30 +2,34 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.shortcuts import get_object_or_404, redirect, render
 
 from common.services import BusinessError
 
 from . import services as ap
-from .models import ApprovalDoc, Attachment
+from .models import ApprovalDoc, ApprovalLine, Attachment
 from .registry import kind_of
 
 
 def _visible(user):
-    """결재 문서는 올린 사람, 결재선에 있는 사람만 본다."""
+    """결재 문서는 올린 사람, 결재선에 있는 사람, 참조자만 본다(2권 7장: 지금 차례를 대신 맡았거나 대결로 처리한 사람도)."""
     if user.is_superuser:
         return ApprovalDoc.objects.all()
-    return ApprovalDoc.objects.filter(Q(drafter=user) | Q(lines__approver=user)).distinct()
+    return ApprovalDoc.objects.filter(
+        Q(drafter=user) | Q(lines__approver=user) | Q(lines__acted_by=user) | Q(ccs__user=user) |
+        Q(status='IN_PROGRESS', lines__step=F('current_step'), lines__approver__in=ap.owners_for(user))).distinct()
 
 
 @login_required
 def inbox(request):
     sent = ApprovalDoc.objects.filter(drafter=request.user).order_by('-id')[:50]
-    mine = Q(lines__approver=request.user)
-    done = _visible(request.user).filter(mine & ~Q(lines__status='WAITING')).distinct().order_by('-id')[:50]
+    # '내 줄이 처리됐나'는 줄에서 묻는다. 문서에서 ~Q(lines__status=…) 로 물으면 남의 줄이 대기 중이어도 빠진다
+    mine = ApprovalLine.objects.filter(Q(approver=request.user) | Q(acted_by=request.user)).exclude(status='WAITING')
+    done = ApprovalDoc.objects.filter(pk__in=mine.values('doc')).order_by('-id')[:50]
+    cc = ApprovalDoc.objects.filter(ccs__user=request.user).order_by('-id')[:50]
     return render(request, 'erp/approval_inbox.html',
-                  dict(todo=ap.inbox(request.user), sent=sent, done=done))
+                  dict(todo=ap.inbox(request.user), sent=sent, done=done, cc=cc))
 
 
 def _facts(doc):
@@ -36,10 +40,9 @@ def _facts(doc):
 @login_required
 def detail(request, pk):
     doc = get_object_or_404(_visible(request.user), pk=pk)
-    my_turn = (doc.status == 'IN_PROGRESS' and doc.drafter_id != request.user.pk and
-               doc.lines.filter(step=doc.current_step, approver=request.user).exists())
+    my_turn = doc.status == 'IN_PROGRESS' and ap.can_act(doc.lines.get(step=doc.current_step), request.user)
     return render(request, 'erp/approval_detail.html', dict(
-        doc=doc, po=doc.order, facts=_facts(doc), lines=doc.lines.select_related('approver'),
+        doc=doc, po=doc.order, facts=_facts(doc), lines=doc.lines.select_related('approver', 'acted_by'),
         history=doc.history.select_related('actor').order_by('id'), my_turn=my_turn,
         can_attach=_can_attach(doc, request.user)))
 
@@ -70,9 +73,9 @@ MAX_SIZE = 10 * 1024 * 1024  # 10MB
 
 
 def _can_attach(doc, user):
-    """첨부는 결재가 끝나기 전까지, 올린 사람과 결재선에 있는 사람만."""
-    return doc.status == 'IN_PROGRESS' and (
-        doc.drafter_id == user.pk or doc.lines.filter(approver=user).exists())
+    """첨부는 결재가 끝나기 전까지, 올린 사람과 결재선에 있는 사람만. 대결자는 맡은 차례일 때만, 참조자는 보기만 한다."""
+    return doc.status == 'IN_PROGRESS' and (doc.drafter_id == user.pk or doc.lines.filter(
+        Q(approver=user) | Q(approver__in=ap.owners_for(user), step=doc.current_step)).exists())
 
 
 @login_required

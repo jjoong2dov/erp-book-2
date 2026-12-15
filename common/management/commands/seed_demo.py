@@ -26,7 +26,8 @@ ROLES = {
                  'masters.view_partnerprice', 'masters.add_partnerprice', 'masters.change_partnerprice'],
     # ---- 2권 ----
     '인사': ['accounts.view_department', 'accounts.change_department', 'hr.view_employee', 'hr.add_employee',
-             'hr.change_employee', 'hr.view_holiday', 'hr.add_holiday'],
+             'hr.change_employee', 'hr.view_holiday', 'hr.add_holiday', 'approval.view_approvalrule',
+             'approval.add_approvalrule', 'approval.change_approvalrule', 'approval.change_approvalline'],
 }
 # (아이디, 성, 이름, 부서, 역할들, 데이터 범위)
 USERS = [
@@ -38,6 +39,7 @@ USERS = [
     ('seo', '서', '인사', 'HR', ['인사', '급여', '직원'], 'ALL'),        # 2권 5장
     ('ceo', '오', '대표', 'HQ', ['마감 풀기'], 'ALL'),
 ]
+HEADS = {'HQ': 'ceo', 'BUY': 'lee', 'SALES': 'ceo', 'LOGI': 'ceo', 'FIN': 'ceo', 'HR': 'ceo'}     # 부서장(2권 7장)
 CODES = {
     'UNIT': [('EA', '개'), ('BOX', '상자'), ('PK', '묶음')],
     'POSITION': [('STAFF', '사원'), ('MGR', '팀장'), ('CEO', '대표')],
@@ -90,16 +92,17 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS('예제 데이터를 넣었습니다.'))
 
     def book2(self, depts):
-        """2권: 부서 트리, 직원. 이미 있으면 건드리지 않는다."""
+        """2권: 부서 트리·부서장, 직원. 이미 있으면 건드리지 않는다."""
         import datetime as dt
 
         from hr.models import Employee, WorkSchedule
         from hr.services import hire
         users = {u.username: u for u in User.objects.all()}
         for code, d in depts.items():
-            if d.parent_id is None and code != 'HQ':
-                d.parent = depts['HQ']
-                d.save(update_fields=['parent'])
+            if d.head_id is None:
+                d.head = users[HEADS[code]]
+                d.parent = d.parent or (None if code == 'HQ' else depts['HQ'])     # 옮겨 둔 부서는 그대로
+                d.save(update_fields=['head', 'parent'])
         sch, _ = WorkSchedule.objects.get_or_create(code='NORMAL', defaults=dict(
             name='통상 근무', start_time=dt.time(9), end_time=dt.time(18), break_minutes=60))
         if not Employee.objects.exists():

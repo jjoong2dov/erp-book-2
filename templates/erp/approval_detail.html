@@ -4,11 +4,11 @@
 <p>올린 사람 {{ doc.drafter }}{% if po %} · 발주 금액 {{ po.total|won }}원 · 거래처 {{ po.partner_name }}{% endif %}</p>
 {% if facts %}<table class="table table-sm w-auto"><tbody>{% for k, v in facts %}<tr><th>{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 <table class="table table-sm w-auto"><thead><tr><th>순서</th><th>결재자</th><th>상태</th><th>의견</th></tr></thead><tbody>
-{% for l in lines %}<tr {% if doc.status == 'IN_PROGRESS' and l.step == doc.current_step %}class="table-warning"{% endif %}><td>{{ l.step }}</td><td>{{ l.approver }}</td><td>{{ l.status|ko }}</td><td>{{ l.comment }}</td></tr>{% endfor %}</tbody></table>
+{% for l in lines %}<tr {% if doc.status == 'IN_PROGRESS' and l.step == doc.current_step %}class="table-warning"{% endif %}><td>{{ l.step }}</td><td>{{ l.approver }}{% if l.acted_by and l.acted_by != l.approver %} (처리: {{ l.acted_by }}){% endif %}</td><td>{{ l.status|ko }}</td><td>{{ l.comment }}</td></tr>{% endfor %}</tbody></table>
 {% if po %}<table class="table table-sm"><thead><tr><th>품목</th><th class="num">수량</th><th class="num">단가</th><th class="num">금액</th></tr></thead><tbody>
 {% for l in po.lines.all %}<tr><td>{{ l.item_name }}</td><td class="num">{{ l.qty|won }}</td><td class="num">{{ l.price|won }}</td><td class="num">{{ l.amount|won }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 {% if my_turn %}<form method="post" class="d-flex gap-2 mb-3">{% csrf_token %}
-<input class="form-control" name="comment" placeholder="의견 (반려할 때는 꼭)">
+<input class="form-control" name="comment" maxlength="130" placeholder="의견 (반려할 때는 꼭)">
 <button class="btn btn-success" formaction="{% url 'approval_act' doc.pk 'approve' %}">승인</button>
 <button class="btn btn-danger" formaction="{% url 'approval_act' doc.pk 'reject' %}">반려</button></form>{% endif %}
 {% if doc.status == 'IN_PROGRESS' and doc.drafter == user %}<form method="post" action="{% url 'approval_act' doc.pk 'recall' %}">{% csrf_token %}<button class="btn btn-outline-secondary btn-sm">회수</button></form>{% endif %}

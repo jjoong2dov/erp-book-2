@@ -3,6 +3,7 @@ from django.contrib.auth import views as auth
 from django.urls import path
 
 from accounts import views as dep
+from approval import rule_views as rv
 from approval import views as av
 from common import audit_views as adv
 from common import views as cv
@@ -81,4 +82,11 @@ urlpatterns = [
     path('employees/<int:pk>/retire/', hv.employee_retire, name='employee_retire'),
     path('holidays/', hv.holiday_list, name='holiday_list'),
     path('holidays/new/', hv.holiday_new, name='holiday_new'),
+    path('rules/', rv.rule_list, name='rule_list'),                                        # 7장
+    path('rules/new/', rv.rule_new, name='rule_new'),
+    path('rules/<int:pk>/', rv.rule_detail, name='rule_detail'),
+    path('rules/<int:pk>/stop/', rv.rule_stop, name='rule_stop'),
+    path('rules/approver/', rv.approver_change, name='approver_change'),
+    path('delegations/', rv.delegation_list, name='delegation_list'),
+    path('delegations/new/', rv.delegation_new, name='delegation_new'),
 ]

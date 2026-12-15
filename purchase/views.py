@@ -41,7 +41,7 @@ def po_detail(request, pk):
     approvers = User.objects.filter(is_active=True).exclude(pk=request.user.pk).order_by('username')
     return render(request, 'erp/po_detail.html', dict(
         po=po, lines=po.lines.order_by('line_no'), receipts=po.receipts.order_by('id'),
-        approvals=po.approvals.order_by('id'), approvers=approvers,
+        approvals=po.approvals.order_by('id'), approvers=approvers, by_rule=ap.has_rules('PO'),
         warehouses=Warehouse.objects.all(), today=dt.date.today(), rkey=new_request_key()))
 
 
@@ -49,9 +49,12 @@ def po_detail(request, pk):
 def po_submit(request, pk):
     get_object_or_404(scoped(PurchaseOrder.objects.all(), request.user), pk=pk)   # 내 범위의 발주만
     if request.method == 'POST':
-        ids = [i for i in request.POST.getlist('approver') if i]
-        users = [User.objects.get(pk=i) for i in ids]
-        ap.submit(pk, users, request.user, request.POST.get('comment', ''))
+        comment = request.POST.get('comment', '')
+        if ap.has_rules('PO'):          # 2권 7장: 규칙이 있으면 결재선을 고를 수 없다
+            ap.submit_auto('PO', pk, request.user, comment=comment)
+        else:
+            ids = [i for i in request.POST.getlist('approver') if i]
+            ap.submit(pk, [User.objects.get(pk=i) for i in ids], request.user, comment)
         messages.success(request, '결재를 올렸습니다.')
     return redirect('po_detail', pk)
 

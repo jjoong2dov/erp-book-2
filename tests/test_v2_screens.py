@@ -4,12 +4,14 @@ import datetime as dt
 from django.core.management import call_command
 from django.test import TestCase
 from django.urls import get_resolver, reverse
+from django.utils import timezone
 
 from accounts.models import Department, User
-from approval.models import ApprovalDoc
+from approval.models import ApprovalDoc, ApprovalRule
 from hr.models import Employee, Holiday
 from inventory.doc_services import adjust
 from masters.models import Item, Partner, Warehouse
+from purchase import services as ps
 
 
 PW = 'demo-pass-2027'
@@ -81,7 +83,7 @@ class ScreenTest(TestCase):
 
     def test_lists_open_for_their_role(self):
         for user, names in {
-            'seo': ['dept_tree', 'employee_list', 'holiday_list'],
+            'seo': ['dept_tree', 'employee_list', 'holiday_list', 'rule_list', 'approver_change'],
             'choi': [],
             'han': [],
         }.items():
@@ -116,3 +118,30 @@ class ScreenTest(TestCase):
         self.post('holiday_new', ok='창립 기념일', day='2026-09-09', name='창립 기념일', kind='COMPANY')
         self.post('holiday_new', bad='이미 등록한', day='2026-09-09', name='두 번', kind='COMPANY')
         self.assertEqual(Holiday.objects.filter(day='2026-09-09').count(), 1)
+
+    # ---- 7장 ----
+
+    def test_po_line_by_rule(self):
+        po = ps.create_order(self.v1, dt.date(2026, 3, 2), [(self.item, 10, 500)], self.u['kim'])
+        self.go('kim')
+        self.assertContains(self.client.get(reverse('po_detail', args=[po.pk])), '1번 결재자')    # 규칙 없음: 1권처럼 고른다
+        self.go('seo')
+        self.post('rule_new', kind='PO', name='발주 전부', min_amount=0, who1='TEAM_HEAD', who2='', who3='')
+        self.go('kim')
+        self.assertNotContains(self.client.get(reverse('po_detail', args=[po.pk])), '1번 결재자')
+        self.post('po_submit', po.pk, ok='결재를 올렸습니다', approver=self.u['park'].pk)       # 몰래 보낸 결재자는 무시
+        self.assertEqual(ApprovalDoc.objects.latest('id').lines.get().approver, self.u['lee'])
+
+    def test_rules_and_delegation(self):
+        self.go('seo')
+        data = dict(kind='PO', name='발주 전부', min_amount=0, who1='TEAM_HEAD', who2='', who3='')
+        self.post('rule_new', bad='맞지 않습니다', **(data | {'who2': 'USER'}))
+        self.post('rule_new', ok='발주 전부', **data)
+        self.post('rule_new', bad='겹칩니다', **data)
+        self.post('rule_stop', ApprovalRule.objects.get(kind='PO').pk, ok='중지했습니다')
+        # 부서장 lee 가 오늘 han 에게 위임 → han 이 kim 의 휴가를 대신 결재
+        day = timezone.localdate().isoformat()
+        self.go('lee')
+        self.post('delegation_new', bad='자기 자신', delegate=self.u['lee'].pk, start=day, end=day)
+        self.post('delegation_new', ok='→', delegate=self.u['han'].pk, start=day, end=day)
+        self.post('delegation_new', bad='기간이 겹칩니다', delegate=self.u['han'].pk, start=day, end=day)
