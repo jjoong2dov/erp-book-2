@@ -15,6 +15,7 @@ from hr import leave as lv
 from hr import services as hs
 from hr.models import DailyAttendance, Holiday, LeaveGrant, WorkSchedule
 from payroll import services as ps
+from .payroll_rates import test_profile, test_rates
 from payroll.models import PayRule
 
 PAY_DATE = dt.date(2027, 4, 10)
@@ -142,13 +143,15 @@ class PayrollTest(TestCase):
             self.lines()
 
     def test_run_needs_attend_close_and_can_rerun(self):
+        test_rates()
+        test_profile(self.e, dt.date(2027, 1, 4))
         self.month(self.e)
         with self.assertRaisesMessage(BusinessError, '근태 마감을 먼저'):
             ps.run_payroll('202703', PAY_DATE, self.admin)
         fs.close_period('202703', self.admin, kind='ATTEND')
         ps.run_payroll('202703', PAY_DATE, self.admin)
         run = ps.run_payroll('202703', PAY_DATE, self.admin)       # 다시 돌려도 줄이 늘지 않는다
-        self.assertEqual(run.lines.count(), 1)
+        self.assertEqual(run.lines.filter(item__kind='EARN').count(), 1)
         self.assertEqual(ps.gross(run, self.e), 2_090_000)
         run.status = 'CONFIRMED'
         run.save()

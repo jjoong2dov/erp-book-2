@@ -36,7 +36,8 @@ ROLES = {
              'hr.change_leaverequest', 'hr.view_leavegrant', 'hr.add_leavegrant', 'approval.view_approvalrule',
              'approval.add_approvalrule', 'approval.change_approvalrule', 'approval.change_approvalline'],
     '급여': ['payroll.view_payrollrun', 'payroll.add_payrollrun', 'payroll.change_payrollrun',
-             'payroll.view_employeepay', 'payroll.add_employeepay', 'payroll.view_payrule',
+             'payroll.view_employeepay', 'payroll.add_employeepay', 'payroll.add_payprofile',
+             'payroll.view_payadjustment', 'payroll.add_payadjustment', 'payroll.view_payrule',
              'payroll.add_payrule'],
     '마감 풀기': ['finance.view_tradevoucher', 'finance.add_periodclose', 'finance.delete_periodclose'],
 }

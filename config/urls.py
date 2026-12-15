@@ -17,6 +17,7 @@ from inventory import move_views as mvv
 from inventory import views as iv
 from masters import views as mv
 from payroll import run_views as rnv
+from payroll import views as yv
 from purchase import request_views as rqv
 from purchase import views as pv
 from sales import views as sv
@@ -75,6 +76,8 @@ urlpatterns = [
     path('vouchers/', fv.voucher_list, name='voucher_list'),
     path('balances/', fv.balance_list, name='balance_list'),
     path('close/', fv.close_list, name='close_list'),
+    path('payslips/', yv.payslip_list, name='payslip_list'),
+    path('payslips/<int:pk>/', yv.payslip, name='payslip'),
     path('payments/', fv.payment_list, name='payment_list'),
     path('payments/new/', fv.payment_new, name='payment_new'),
     path('payments/<int:pk>/', fv.payment_detail, name='payment_detail'),
@@ -141,6 +144,9 @@ urlpatterns = [
     path('payroll/new/', rnv.payroll_new, name='payroll_new'),
     path('payroll/pays/', rnv.pay_list, name='pay_list'),
     path('payroll/pays/new/', rnv.pay_set, name='pay_set'),
+    path('payroll/profile/new/', rnv.profile_set, name='profile_set'),
+    path('payroll/adjust/', rnv.adjust_list, name='adjust_list'),
+    path('payroll/adjust/new/', rnv.pay_adjust, name='pay_adjust'),
     path('payroll/rules/', rnv.payrule_list, name='payrule_list'),
     path('payroll/rules/new/', rnv.payrule_new, name='payrule_new'),
     path('payroll/<int:pk>/', rnv.payroll_detail, name='payroll_detail'),

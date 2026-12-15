@@ -17,9 +17,12 @@ from hr.models import DailyAttendance, Employee, Holiday, LeaveGrant, LeaveReque
 from inventory.doc_services import adjust
 from inventory.models import StockTransfer
 from masters.models import Item, Partner, Warehouse
+from payroll import confirm as cf
+from payroll.models import PayrollRun
 from purchase import services as ps
 from purchase.models import PurchaseOrder, PurchaseRequest
 
+from .payroll_rates import test_profile, test_rates
 
 PW = 'demo-pass-2027'
 
@@ -91,7 +94,7 @@ class ScreenTest(TestCase):
     def test_lists_open_for_their_role(self):
         for user, names in {
             'seo': ['dept_tree', 'employee_list', 'holiday_list', 'rule_list', 'approver_change', 'attendance_month', 'leave_balance',
-                    'payroll_list', 'pay_list', 'payrule_list', 'punch_new', 'overtime_list', 'leave_list'],
+                    'payroll_list', 'pay_list', 'adjust_list', 'payrule_list', 'punch_new', 'overtime_list', 'leave_list'],
             'choi': ['journal_list', 'trial_balance', 'income', 'position', 'reconcile', 'books_open', 'expense_list'],
             'han': ['transfer_list', 'request_list'],
         }.items():
@@ -102,6 +105,13 @@ class ScreenTest(TestCase):
         self.assertEqual(self.client.get(reverse('trial_balance') + '?m=엉뚱').status_code, 403)     # han 은 회계를 못 본다
         self.go('choi')
         self.assertEqual(self.client.get(reverse('trial_balance') + '?m=엉뚱').status_code, 200)
+
+    def test_menu_follows_permission(self):
+        self.go('park')
+        r = self.client.get('/')
+        self.assertContains(r, reverse('leave_list'))
+        self.assertNotContains(r, reverse('payroll_list'))
+        self.assertNotContains(r, reverse('trial_balance'))
 
     # ---- 4·5장 ----
 
@@ -330,3 +340,47 @@ class ScreenTest(TestCase):
         self.assertContains(self.client.get(reverse('leave_balance')), '1.0')
         self.post('leave_cancel', r.pk, ok='연차를 되돌렸습니다')
         self.post('leave_grant', ok='근태가 계산되지 않았습니다', day=day.isoformat())
+
+    # ---- 16·17장 ----
+
+    def test_payroll(self):
+        from .test_v2_payroll_confirm import JAN
+        test_rates()
+        Employee.objects.exclude(pk=self.emp['kim'].pk).update(retire_date=dt.date(2026, 12, 31))
+        kim = self.emp['kim']
+        self.punches(kim, '202703')
+        at.compute_month(kim, '202703')
+        test_profile(kim, JAN)
+        self.go('seo')
+        base = self.client.get(reverse('pay_set')).context['form'].fields['item'].queryset.get(code='BASE')
+        self.post('pay_set', ok='2,090,000', employee=kim.pk, item=base.pk, amount=2_090_000, start='2027-01-04')
+        run = dict(yyyymm='2027-03', pay_date='2027-04-10')
+        self.post('payroll_new', bad='근태 마감을 먼저', **run)
+        fs.close_period('202703', self.u['admin'], kind='ATTEND')
+        self.post('payroll_new', ok='계산했습니다', **run)
+        r = PayrollRun.objects.get()
+        self.assertContains(self.client.get(reverse('payroll_person', args=[r.pk, kim.pk])), '계산 근거')
+        self.post('pay_adjust', ok='격려금', employee=kim.pk, yyyymm='2027-03', mode='ADD', amount=100_000, reason='격려금',
+                  item=self.client.get(reverse('pay_adjust')).context['form'].fields['item'].queryset.get(code='EXTRA').pk)
+        seen = lambda: cf.stamp(r)
+        old = seen()
+        self.post('payroll_act', r.pk, 'confirm', bad='다시 계산하고', seen=old)
+        self.post('payroll_act', r.pk, 'recompute', ok='다시 계산했습니다')
+        self.post('payroll_act', r.pk, 'confirm', bad='화면을 연 뒤에', seen=old)        # 다른 사람이 다시 계산한 뒤의 옛 화면
+        self.assertContains(self.client.get(reverse('payroll_detail', args=[r.pk])), f'value="{seen()}"')
+        self.post('payroll_act', r.pk, 'confirm', ok='확정하고', seen=seen())
+        page = self.client.get(reverse('payroll_detail', args=[r.pk]))
+        left = page.context['actions'][0]['fields'][1]
+        self.assertEqual(left[0], f'amt_{kim.pk}')
+        self.post('payroll_act', r.pk, 'payout', bad='맞지 않습니다', day='2027-04-10', **{left[0]: left[3] + 1})
+        self.post('payroll_act', r.pk, 'payout', ok='기록했습니다', day='2027-04-10', **{left[0]: left[3]})
+        self.post('payroll_act', r.pk, 'correct', bad='차이가 없습니다', day='2027-05-10', reason='확인')
+        self.post('pay_adjust', employee=kim.pk, yyyymm='2027-03', mode='ADD', amount=150_000, reason='격려금 정정',
+                  item=self.client.get(reverse('pay_adjust')).context['form'].fields['item'].queryset.get(code='EXTRA').pk)
+        self.post('payroll_act', r.pk, 'correct', ok='정정 급여를 만들었습니다', day='2027-05-10', reason='격려금 정정')
+        c = PayrollRun.objects.get(kind='CORRECTION')
+        self.post('payroll_act', c.pk, 'drop')
+        self.assertFalse(PayrollRun.objects.filter(kind='CORRECTION').exists())
+        for who in ('lee', 'ceo', 'choi'):                                  # 부서장·대표·재무에게도 급여는 보이지 않는다
+            self.go(who)
+            self.assertEqual(self.client.get(reverse('payroll_detail', args=[r.pk])).status_code, 403)

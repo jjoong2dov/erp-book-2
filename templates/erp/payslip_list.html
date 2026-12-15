@@ -1,0 +1,7 @@
+{% extends 'base.html' %}
+{% block content %}
+<h4>임금명세서</h4>
+<table class="table table-sm"><thead><tr><th>달</th><th>구분</th><th>직원</th><th>지급일</th><th>본인 확인</th></tr></thead><tbody>
+{% for s in rows %}<tr><td><a href="{% url 'payslip' s.pk %}">{{ s.run.yyyymm|slice:":4" }}-{{ s.run.yyyymm|slice:"4:" }}</a></td><td>{{ s.run.get_kind_display }}</td><td>{{ s.employee }}</td><td>{{ s.run.pay_date|date:'Y-m-d' }}</td><td>{{ s.first_viewed_at|date:'Y-m-d H:i'|default:'아직' }}</td></tr>
+{% empty %}<tr><td colspan="5">명세서가 없습니다.</td></tr>{% endfor %}</tbody></table>
+{% endblock %}

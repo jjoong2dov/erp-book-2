@@ -1805,6 +1805,38 @@
 - `payroll_employeepay_employee_id_19349253` btree (employee_id)
 - `payroll_employeepay_item_id_3a234ac5` btree (item_id)
 
+### payroll_payadjustment
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| created_at | timestamp with time zone | 아니오 |  |
+| updated_at | timestamp with time zone | 아니오 |  |
+| yyyymm | character varying(6) | 아니오 |  |
+| mode | character varying(3) | 아니오 |  |
+| amount | bigint | 아니오 |  |
+| reason | character varying(100) | 아니오 |  |
+| created_by_id | bigint | 예 |  |
+| employee_id | bigint | 아니오 |  |
+| item_id | bigint | 아니오 |  |
+| updated_by_id | bigint | 예 |  |
+
+제약:
+
+- `ck_pay_adjustment` CHECK ((((mode)::text = ANY ((ARRAY['SET'::character varying, 'ADD'::character varying])::text[])) AND (NOT ((reason)::text = ''::text))))
+- `payroll_payadjustmen_created_by_id_ff9a7653_fk_accounts_` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `payroll_payadjustmen_updated_by_id_90652e78_fk_accounts_` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `payroll_payadjustment_employee_id_80ddd5e4_fk_hr_employee_id` FOREIGN KEY (employee_id) REFERENCES hr_employee(id) DEFERRABLE INITIALLY DEFERRED
+- `payroll_payadjustment_item_id_a5cd0e3e_fk_payroll_payitem_id` FOREIGN KEY (item_id) REFERENCES payroll_payitem(id) DEFERRABLE INITIALLY DEFERRED
+- `uq_pay_adjustment` UNIQUE (employee_id, yyyymm, item_id, mode)
+
+인덱스:
+
+- `payroll_payadjustment_created_by_id_ff9a7653` btree (created_by_id)
+- `payroll_payadjustment_employee_id_80ddd5e4` btree (employee_id)
+- `payroll_payadjustment_item_id_a5cd0e3e` btree (item_id)
+- `payroll_payadjustment_updated_by_id_90652e78` btree (updated_by_id)
+
 ### payroll_payitem
 
 | 컬럼 | 자료형 | NULL | 기본값 |
@@ -1820,7 +1852,7 @@
 제약:
 
 - `ck_pay_item_deduct_flags` CHECK ((((kind)::text = 'EARN'::text) OR ((NOT ordinary) AND (NOT taxable))))
-- `ck_pay_item_kind` CHECK (((kind)::text = ANY ((ARRAY['EARN'::character varying, 'DEDUCT'::character varying])::text[])))
+- `ck_pay_item_kind` CHECK (((kind)::text = ANY ((ARRAY['EARN'::character varying, 'DEDUCT'::character varying, 'FIRM'::character varying])::text[])))
 - `payroll_payitem_sort_check` CHECK ((sort >= 0))
 - `payroll_payitem_code_key` UNIQUE (code)
 
@@ -1851,6 +1883,56 @@
 - `payroll_payline_employee_id_21b36a73` btree (employee_id)
 - `payroll_payline_item_id_59b29e62` btree (item_id)
 - `payroll_payline_run_id_f7fffa24` btree (run_id)
+
+### payroll_payout
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| amount | bigint | 아니오 |  |
+| paid_date | date | 아니오 |  |
+| employee_id | bigint | 아니오 |  |
+| run_id | bigint | 아니오 |  |
+
+제약:
+
+- `ck_payout_amount` CHECK ((NOT (amount = 0)))
+- `payroll_payout_employee_id_1121d43a_fk_hr_employee_id` FOREIGN KEY (employee_id) REFERENCES hr_employee(id) DEFERRABLE INITIALLY DEFERRED
+- `payroll_payout_run_id_bd8471d3_fk_payroll_payrollrun_id` FOREIGN KEY (run_id) REFERENCES payroll_payrollrun(id) DEFERRABLE INITIALLY DEFERRED
+
+인덱스:
+
+- `payroll_payout_employee_id_1121d43a` btree (employee_id)
+- `payroll_payout_run_id_bd8471d3` btree (run_id)
+
+### payroll_payprofile
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| period | daterange | 아니오 |  |
+| nps_base | bigint | 아니오 |  |
+| health_base | bigint | 아니오 |  |
+| emp_insured | boolean | 아니오 |  |
+| family | smallint | 아니오 |  |
+| children | smallint | 아니오 |  |
+| tax_percent | smallint | 아니오 |  |
+| employee_id | bigint | 아니오 |  |
+
+제약:
+
+- `ck_profile_bases` CHECK (((health_base >= 0) AND (nps_base >= 0)))
+- `ck_profile_family` CHECK ((family >= 1))
+- `ck_profile_tax_percent` CHECK ((tax_percent = ANY (ARRAY[80, 100, 120])))
+- `payroll_payprofile_children_check` CHECK ((children >= 0))
+- `payroll_payprofile_family_check` CHECK ((family >= 0))
+- `payroll_payprofile_tax_percent_check` CHECK ((tax_percent >= 0))
+- `payroll_payprofile_employee_id_59063604_fk_hr_employee_id` FOREIGN KEY (employee_id) REFERENCES hr_employee(id) DEFERRABLE INITIALLY DEFERRED
+- `ex_pay_profile_period` EXCLUDE USING gist (employee_id WITH =, period WITH &&)
+
+인덱스:
+
+- `payroll_payprofile_employee_id_59063604` btree (employee_id)
 
 ### payroll_payrollrun
 
@@ -1895,4 +1977,43 @@
 제약:
 
 - `ex_pay_rule_period` EXCLUDE USING gist (key WITH =, period WITH &&)
+
+### payroll_payslip
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| hours | jsonb | 아니오 |  |
+| issued_at | timestamp with time zone | 아니오 |  |
+| first_viewed_at | timestamp with time zone | 예 |  |
+| employee_id | bigint | 아니오 |  |
+| run_id | bigint | 아니오 |  |
+
+제약:
+
+- `payroll_payslip_employee_id_ebd9ca04_fk_hr_employee_id` FOREIGN KEY (employee_id) REFERENCES hr_employee(id) DEFERRABLE INITIALLY DEFERRED
+- `payroll_payslip_run_id_e22e8ff6_fk_payroll_payrollrun_id` FOREIGN KEY (run_id) REFERENCES payroll_payrollrun(id) DEFERRABLE INITIALLY DEFERRED
+- `uq_payslip` UNIQUE (run_id, employee_id)
+
+인덱스:
+
+- `payroll_payslip_employee_id_ebd9ca04` btree (employee_id)
+- `payroll_payslip_run_id_e22e8ff6` btree (run_id)
+
+### payroll_taxbracket
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| period | daterange | 아니오 |  |
+| wage | int8range | 아니오 |  |
+| family | smallint | 아니오 |  |
+| tax | bigint | 아니오 |  |
+| source | character varying(200) | 아니오 |  |
+
+제약:
+
+- `ck_tax_bracket_tax` CHECK ((tax >= 0))
+- `payroll_taxbracket_family_check` CHECK ((family >= 0))
+- `ex_tax_bracket` EXCLUDE USING gist (family WITH =, wage WITH &&, period WITH &&)
 

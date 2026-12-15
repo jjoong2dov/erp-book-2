@@ -15,4 +15,8 @@ def audit_list(request):
     if request.GET.get('user'):
         qs = qs.filter(actor__username=request.GET['user'])
     page = Paginator(qs, 50).get_page(request.GET.get('page'))
+    if not request.user.has_perm('payroll.view_payrollrun'):       # 2권 17장: 감사 기록으로 남의 급여를 볼 수 없게
+        for a in page:
+            if a.table.startswith('payroll_') and (a.before or a.after):
+                a.before, a.after = None, '급여 권한이 있는 사람만 볼 수 있습니다'
     return render(request, 'erp/audit_list.html', dict(page=page, q=request.GET))

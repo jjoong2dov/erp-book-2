@@ -175,11 +175,13 @@ class OpenForm(forms.Form):
     start = DateField('장부 시작일(달의 1일)')
     cash = forms.IntegerField(min_value=0, label='예금 잔액')
     capital = forms.IntegerField(min_value=0, initial=0, label='자본금')
+    payable = forms.IntegerField(min_value=0, required=False, label='미지급금(시작일 전 급여가 있을 때)')
+    withheld = forms.IntegerField(min_value=0, required=False, label='예수금(시작일 전 급여가 있을 때)')
 
 
 @guarded('accounting.add_booksetup')
 def books_open(request):
     def do(c):
-        acc.open_books(c['start'], c['cash'], request.user, c['capital'])
+        acc.open_books(c['start'], c['cash'], request.user, c['capital'], payable=c['payable'], withheld=c['withheld'])
         return 'trial_balance'
     return form_page(request, OpenForm(request.POST or None), '회계 시작(한 번만)', do, '장부를 시작했습니다.')

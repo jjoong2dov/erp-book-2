@@ -45,6 +45,7 @@
     <li><a class="dropdown-item" href="{% url 'overtime_list' %}">초과 근무</a></li>
     {% if perms.purchase.view_purchaserequest %}<li><a class="dropdown-item" href="{% url 'request_list' %}">구매 요청</a></li>{% endif %}
     {% if perms.finance.view_expense %}<li><a class="dropdown-item" href="{% url 'expense_list' %}">지출 결의</a></li>{% endif %}
+    <li><a class="dropdown-item" href="{% url 'payslip_list' %}">임금명세서</a></li>
     <li><a class="dropdown-item" href="{% url 'delegation_list' %}">결재 위임</a></li>
     {% if perms.approval.view_approvalrule %}<li><a class="dropdown-item" href="{% url 'rule_list' %}">결재선 규칙</a></li>{% endif %}
     </ul></li>

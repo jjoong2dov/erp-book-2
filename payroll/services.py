@@ -157,23 +157,37 @@ def employees_in(yyyymm):
 def run_payroll(yyyymm, pay_date, user):
     """정기 급여 계산. 근태 마감이 먼저, 확정 전까지는 다시 돌리면 줄을 지우고 새로 만든다."""
     from finance.models import PeriodClose
+    from .deduct import compute_all
     if not PeriodClose.objects.filter(kind='ATTEND', yyyymm=yyyymm).exists():
         raise BusinessError('근태 마감을 먼저 하세요.')
-    run, _ = PayrollRun.objects.select_for_update().get_or_create(
+    run, _ = PayrollRun.objects.get_or_create(
         yyyymm=yyyymm, kind='REGULAR', defaults=dict(pay_date=pay_date, created_by=user, updated_by=user))
+    run = PayrollRun.objects.select_for_update().get(pk=run.pk)
     if run.status == 'CONFIRMED':
         raise BusinessError('확정된 급여입니다. 정정은 정정 급여로 하세요.')
     run.lines.all().delete()
-    items = {i.code: i for i in PayItem.objects.all()}
-    for emp in employees_in(yyyymm):
-        for code, amt, why in compute_employee(emp, yyyymm):
-            if amt:
-                PayLine.objects.create(run=run, employee=emp, item=items[code], amount=amt, basis=why[:300])
+    save_lines(run, compute_all(yyyymm, pay_date))
     run.pay_date, run.updated_by = pay_date, user
     run.save(update_fields=['pay_date', 'updated_by', 'updated_at'])
     audit(user, 'COMPUTE', run, after={'yyyymm': yyyymm, 'lines': run.lines.count()})
     return run
 
 
+def save_lines(run, rows):
+    """rows: {(직원, 항목 코드): (금액, 근거)}. 0원 줄은 남기지 않는다."""
+    items = {i.code: i for i in PayItem.objects.all()}
+    PayLine.objects.bulk_create([PayLine(run=run, employee=emp, item=items[code], amount=amt, basis=why[:300])
+                                 for (emp, code), (amt, why) in rows.items() if amt])
+
+
+def total(run, emp, kind):
+    return sum(l.amount for l in run.lines.filter(employee=emp, item__kind=kind))
+
+
 def gross(run, emp):
-    return sum(l.amount for l in run.lines.filter(employee=emp, item__kind='EARN'))
+    return total(run, emp, 'EARN')
+
+
+def net(run, emp):
+    """차인 지급액 = 지급 - 공제. 사업주 부담은 들어가지 않는다."""
+    return total(run, emp, 'EARN') - total(run, emp, 'DEDUCT')
