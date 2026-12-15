@@ -1,6 +1,8 @@
 from django.conf import settings
+from django.contrib.postgres.constraints import ExclusionConstraint
+from django.contrib.postgres.fields import DateRangeField, RangeOperators
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
 
 from common.models import Stamped
 
@@ -40,6 +42,9 @@ class ApprovalLine(models.Model):
                                  related_name='approval_lines')
     status = models.CharField(max_length=8, default=WAITING, db_default=WAITING)
     acted_at = models.DateTimeField(null=True, blank=True)
+    # 2권 7장: 실제로 처리한 사람. 대결이면 approver 와 다르다.
+    acted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                 related_name='+')
     comment = models.CharField(max_length=200, blank=True)
 
     class Meta:
@@ -62,3 +67,59 @@ class Attachment(models.Model):
     size = models.BigIntegerField()
     uploader = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     uploaded_at = models.DateTimeField(auto_now_add=True)
+
+
+class ApprovalRule(models.Model):
+    """2권 7장: 결재선 규칙. 문서 종류와 금액 구간마다 결재 단계를 정한다.
+    금액 구간 [min_amount, max_amount) — max 가 비면 끝없음. 같은 종류에서 구간이 겹치면 안 된다(아래 서비스에서 검사)."""
+    kind = models.CharField(max_length=10)
+    min_amount = models.BigIntegerField(default=0)
+    max_amount = models.BigIntegerField(null=True, blank=True)
+    name = models.CharField(max_length=50)          # '50만 원 미만 팀장 전결'
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(max_amount__isnull=True) | Q(max_amount__gt=F('min_amount')),
+                                              name='ck_rule_amount')]
+
+
+class ApprovalRuleStep(models.Model):
+    TEAM_HEAD, UPPER_HEAD, USER = 'TEAM_HEAD', 'UPPER_HEAD', 'USER'
+    rule = models.ForeignKey(ApprovalRule, on_delete=models.CASCADE, related_name='steps')
+    step = models.PositiveSmallIntegerField()
+    who = models.CharField(max_length=10, choices=[(TEAM_HEAD, '작성자 부서장'), (UPPER_HEAD, '위 부서장'),
+                                                  (USER, '지정한 사람')])
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                             related_name='+')
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['rule', 'step'], name='uq_rule_step'),
+            models.CheckConstraint(condition=Q(who='USER', user__isnull=False) |
+                                   Q(who__in=['TEAM_HEAD', 'UPPER_HEAD'], user__isnull=True), name='ck_rule_step_who'),
+        ]
+        ordering = ['rule', 'step']
+
+
+class Delegation(models.Model):
+    """대결: 부재 기간 동안 내 결재를 다른 사람이 대신. 한 사람의 위임 기간은 겹칠 수 없다."""
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='delegations')
+    delegate = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    period = DateRangeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            ExclusionConstraint(name='ex_delegation_period', expressions=[('owner', RangeOperators.EQUAL),
+                                                                          ('period', RangeOperators.OVERLAPS)]),
+            models.CheckConstraint(condition=~Q(owner=F('delegate')), name='ck_delegation_not_self'),
+        ]
+
+
+class ApprovalCC(models.Model):
+    """참조: 결재는 하지 않고 볼 수만 있는 사람."""
+    doc = models.ForeignKey(ApprovalDoc, on_delete=models.CASCADE, related_name='ccs')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['doc', 'user'], name='uq_approval_cc')]

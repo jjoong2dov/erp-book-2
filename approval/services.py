@@ -3,7 +3,7 @@ from django.utils import timezone
 
 from common.services import BusinessError
 
-from .models import ApprovalDoc, ApprovalHistory, ApprovalLine
+from .models import ApprovalCC, ApprovalDoc, ApprovalHistory, ApprovalLine, ApprovalRule, Delegation
 from .registry import kind_of
 
 
@@ -46,13 +46,23 @@ def _lock(doc_id):
     return doc
 
 
+def _acting_for(line, user):
+    """user 가 이 줄을 처리할 수 있나. 본인이면 '', 대결이면 '[대결] ', 아니면 오류."""
+    if line.approver_id == user.pk:
+        return ''
+    if Delegation.objects.filter(owner_id=line.approver_id, delegate=user,
+                                 period__contains=timezone.localdate()).exists():
+        return '[대결] '
+    raise BusinessError('지금 결재할 차례가 아닙니다.')
+
+
 @transaction.atomic
 def approve(doc_id, user, comment=''):
     doc = _lock(doc_id)
     line = doc.lines.get(step=doc.current_step)
-    if line.approver_id != user.pk:
-        raise BusinessError('지금 결재할 차례가 아닙니다.')
-    line.status, line.acted_at, line.comment = 'APPROVED', timezone.now(), comment
+    mark = _acting_for(line, user)
+    comment = mark + comment
+    line.status, line.acted_at, line.comment, line.acted_by = 'APPROVED', timezone.now(), comment, user
     line.save()
     ApprovalHistory.objects.create(doc=doc, actor=user, action='APPROVE', comment=comment)
     if doc.lines.filter(step__gt=doc.current_step).exists():
@@ -71,9 +81,8 @@ def reject(doc_id, user, comment):
         raise BusinessError('반려 사유를 적어 주세요.')
     doc = _lock(doc_id)
     line = doc.lines.get(step=doc.current_step)
-    if line.approver_id != user.pk:
-        raise BusinessError('지금 결재할 차례가 아닙니다.')
-    line.status, line.acted_at, line.comment = 'REJECTED', timezone.now(), comment
+    comment = _acting_for(line, user) + comment
+    line.status, line.acted_at, line.comment, line.acted_by = 'REJECTED', timezone.now(), comment, user
     line.save()
     doc.status = 'REJECTED'
     doc.save(update_fields=['status', 'updated_at'])
@@ -98,7 +107,101 @@ def recall(doc_id, user):
 
 
 def inbox(user):
-    """받은 결재: 내 차례인 진행 중 문서."""
+    """받은 결재: 내 차례인 진행 중 문서 + 오늘 내가 대결하는 사람의 차례인 문서."""
+    owners = list(Delegation.objects.filter(delegate=user, period__contains=timezone.localdate())
+                  .values_list('owner_id', flat=True))
     return [l.doc for l in ApprovalLine.objects.select_related('doc').filter(
-        approver=user, status='WAITING', doc__status='IN_PROGRESS')
+        approver_id__in=[user.pk] + owners, status='WAITING', doc__status='IN_PROGRESS').order_by('doc_id')
         if l.doc.current_step == l.step]
+
+
+# ---- 2권 7장: 결재선 규칙 ----
+
+def rule_for(kind_code, amount):
+    rules = [r for r in ApprovalRule.objects.filter(kind=kind_code, is_active=True)
+             if r.min_amount <= amount and (r.max_amount is None or amount < r.max_amount)]
+    if len(rules) != 1:
+        raise BusinessError(f'금액 {amount:,}원에 맞는 결재선 규칙이 {len(rules)}개입니다. 규칙을 확인하세요.')
+    return rules[0]
+
+
+def _head_above(dept):
+    """dept 의 위 부서들 중 부서장이 있는 가장 가까운 부서장."""
+    d = dept.parent if dept else None
+    while d is not None:
+        if d.head_id:
+            return d.head
+        d = d.parent
+    return None
+
+
+def resolve_line(kind_code, target, drafter):
+    """규칙대로 결재자 목록을 만든다. 작성자 본인은 빼고, 같은 사람이 겹치면 한 번만."""
+    k = kind_of(kind_code)
+    rule = rule_for(kind_code, k.amount(target))
+    from accounts.models import Department
+    # 부서장은 지금 DB 값으로(메모리에 들고 있던 옛 부서 객체를 믿지 않는다)
+    dept = Department.objects.filter(pk=drafter.department_id).first()
+    out = []
+    for s in rule.steps.all():
+        if s.who == 'TEAM_HEAD':
+            who = dept.head if dept else None
+        elif s.who == 'UPPER_HEAD':
+            who = _head_above(dept)
+        else:
+            who = s.user
+        if who is None:
+            raise BusinessError(f'{s.get_who_display()}이(가) 정해져 있지 않습니다. 부서장을 먼저 지정하세요.')
+        if who.pk != drafter.pk and who.pk not in [a.pk for a in out]:
+            out.append(who)
+    if not out:
+        raise BusinessError('결재할 사람이 없습니다(작성자 본인만 남았습니다).')
+    return rule, out
+
+
+@transaction.atomic
+def submit_auto(kind_code, target_id, user, cc=(), comment=''):
+    """규칙으로 결재선을 정해 올린다. 결재선은 이 순간 줄(ApprovalLine)로 굳는다(스냅숏) —
+    나중에 규칙이나 부서장이 바뀌어도 이미 올린 문서의 결재선은 그대로다."""
+    k = kind_of(kind_code)
+    rule, approvers = resolve_line(kind_code, k.get(target_id), user)
+    doc = submit_doc(kind_code, target_id, approvers, user, comment or rule.name)
+    for u in cc:
+        ApprovalCC.objects.get_or_create(doc=doc, user=u)
+    return doc
+
+
+@transaction.atomic
+def add_rule(kind_code, min_amount, max_amount, name, steps):
+    """steps: [('TEAM_HEAD', None), ('USER', 대표), ...]. 같은 종류의 금액 구간이 겹치면 거부."""
+    from django.db import connection
+    with connection.cursor() as cur:   # 두 사람이 동시에 겹치는 규칙을 넣지 못하게
+        cur.execute('LOCK TABLE approval_approvalrule IN SHARE ROW EXCLUSIVE MODE')
+    hi = max_amount if max_amount is not None else float('inf')
+    for r in ApprovalRule.objects.filter(kind=kind_code, is_active=True):
+        rhi = r.max_amount if r.max_amount is not None else float('inf')
+        if min_amount < rhi and r.min_amount < hi:
+            raise BusinessError(f'금액 구간이 기존 규칙 "{r.name}" 과 겹칩니다.')
+    rule = ApprovalRule.objects.create(kind=kind_code, min_amount=min_amount, max_amount=max_amount, name=name)
+    for n, (who, u) in enumerate(steps, 1):
+        rule.steps.create(step=n, who=who, user=u)
+    return rule
+
+
+@transaction.atomic
+def replace_approver(doc_id, step, new_user, by):
+    """퇴사·휴직한 결재자를 바꾼다. 아직 처리하지 않은 줄만."""
+    doc = _lock(doc_id)
+    line = doc.lines.get(step=step)
+    if line.status != 'WAITING':
+        raise BusinessError('이미 처리한 결재 줄은 바꿀 수 없습니다.')
+    if not new_user.is_active:
+        raise BusinessError('사용 중지된 사람으로 바꿀 수 없습니다.')
+    if new_user.pk == doc.drafter_id or doc.lines.filter(approver=new_user).exclude(pk=line.pk).exists():
+        raise BusinessError('작성자이거나 이미 결재선에 있는 사람입니다.')
+    before = line.approver_id
+    line.approver = new_user
+    line.save(update_fields=['approver'])
+    ApprovalHistory.objects.create(doc=doc, actor=by, action='REPLACE',
+                                   comment=f'{step}단계 결재자 변경({before} → {new_user.pk})')
+    return doc

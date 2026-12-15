@@ -9,6 +9,8 @@ class Department(models.Model):
     parent = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True,
                                related_name='children')
     is_active = models.BooleanField(default=True, db_default=True)
+    # 2권 7장: 부서장(결재선 자동 지정에 쓴다). 문자열로 가리키는 이유: User 가 아래에 정의된다.
+    head = models.ForeignKey('User', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
 
     class Meta:
         constraints = [models.CheckConstraint(condition=~models.Q(parent=models.F('id')),

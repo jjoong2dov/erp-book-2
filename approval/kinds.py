@@ -9,4 +9,4 @@ def register_all():
                   get=lambda pk: PurchaseOrder.objects.get(pk=pk),
                   title=lambda po: f'발주 승인 {po.doc_no} {po.partner_name}',
                   submit=ps.submit_order, approved=ps.approve_order,
-                  rejected=ps.reject_order, recalled=ps.recall_order))
+                  rejected=ps.reject_order, recalled=ps.recall_order, amount=lambda po: po.total))
