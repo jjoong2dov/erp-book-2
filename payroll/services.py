@@ -2,7 +2,7 @@
 
 계산 순서
 1. 그달 재직 중인 직원마다 고정 지급 항목(EmployeePay)을 읽는다. 달 중간 입사·퇴사는 달력 일수로 나눈다(예제 회사 규정).
-2. 통상시급 = 통상임금에 넣는 항목 합계 ÷ 월 소정 근로시간(MONTHLY_HOURS, 규칙 표).
+2. 통상시급 = 일한 그날의 통상임금 항목 합계 ÷ 월 소정 근로시간(MONTHLY_HOURS, 규칙 표).
 3. 근태(14장 월 합계) → 연장·야간·휴일 수당, 모자란 소정 근로 공제(무급, 예제 회사 규정).
 4. 줄마다 basis 에 계산식을 남겨, 급여 명세서에서 그대로 보여 준다.
 돈 계산은 원 단위 반올림(common.money.won)을 줄마다 한 번만 한다.
@@ -16,7 +16,6 @@ from django.db.backends.postgresql.psycopg_any import DateRange
 
 from common.money import won
 from common.services import BusinessError, audit
-from hr import attendance as at
 from hr import services as hs
 from hr.models import DailyAttendance, Employee, LeaveOfAbsence
 
@@ -93,14 +92,6 @@ def _fixed(emp, first, last):
     return out
 
 
-def _hourly(emp, last):
-    """통상시급: 통상임금 항목의 '한 달 온전한 금액' 합 ÷ 월 소정 근로시간. 그달 마지막 재직일 기준."""
-    day = min(last, emp.retire_date or last)
-    total = sum(p.amount for p in EmployeePay.objects.filter(employee=emp, item__ordinary=True, period__contains=day))
-    hours = rule('MONTHLY_HOURS', day)
-    return Decimal(total) / hours, total, hours
-
-
 def _check_attendance(emp, first, last):
     """근태가 계산되지 않은 근무일이 있으면 멈춘다. 그냥 두면 결근도 만근으로 지급된다."""
     have = set(DailyAttendance.objects.filter(employee=emp, work_date__range=(first, last))
@@ -115,22 +106,29 @@ def compute_employee(emp, yyyymm):
     first, last = month_range(yyyymm)
     _check_attendance(emp, first, last)
     lines = [(code, amt, why) for code, (amt, why) in _fixed(emp, first, last).items()]
-    hourly, ordinary, hours = _hourly(emp, last)
-    h = f'통상시급 {ordinary:,}원÷{float(hours):g}시간'
-    s = at.month_summary(emp, yyyymm)
+    # 통상시급은 일한 '그날'의 통상임금으로 구한다. 달 중간에 임금이 바뀌면 날마다 시급이 다르다
+    ordinary = list(EmployeePay.objects.filter(employee=emp, item__ordinary=True, period__overlap=DateRange(
+        first, last + dt.timedelta(1))))
+    days = list(DailyAttendance.objects.filter(employee=emp, work_date__range=(first, last)).order_by('work_date'))
+    hours = rule('MONTHLY_HOURS', last)
 
-    def pay(code, minutes, rate, label):
-        if minutes:
-            amt = won(hourly * Decimal(minutes) / 60 * rate)
-            lines.append((code, amt, f'{h} × {minutes / 60:g}시간 × {float(rate):g} ({label})'))
+    def pay(code, field, rate, label, sign=1):
+        by = {}                                  # {그날 통상임금 합계: 분}
+        for d in days:
+            if getattr(d, field):
+                base = sum(p.amount for p in ordinary if d.work_date in p.period)
+                by[base] = by.get(base, 0) + getattr(d, field)
+        if not by:
+            return
+        amt = won(sum(Decimal(b) * m * rate / (hours * 60) for b, m in by.items()))
+        why = ' + '.join(f'통상시급 {b:,}원÷{float(hours):g}시간 × {m / 60:g}시간' for b, m in by.items())
+        lines.append((code, sign * amt, (f'({why})' if len(by) > 1 else why) + f' × {float(rate):g} ({label})'))
 
-    pay('OT_PAY', s['overtime'], 1 + rule('OT_RATE', last), '연장')
-    pay('HOL_PAY', s['holiday'], 1 + rule('HOL_RATE', last), '휴일 8시간까지')
-    pay('HOL_PAY8', s['holiday_over8'], 1 + rule('HOL_OVER8_RATE', last), '휴일 8시간 넘음')
-    pay('NIGHT_PAY', s['night'], rule('NIGHT_RATE', last), '야간 가산분만')
-    if s['short']:
-        amt = won(hourly * Decimal(s['short']) / 60)
-        lines.append(('ABSENT_DED', -amt, f'{h} × {s["short"] / 60:g}시간 (지각·조퇴·결근, 무급)'))
+    pay('OT_PAY', 'overtime', 1 + rule('OT_RATE', last), '연장')
+    pay('HOL_PAY', 'holiday', 1 + rule('HOL_RATE', last), '휴일 8시간까지')
+    pay('HOL_PAY8', 'holiday_over8', 1 + rule('HOL_OVER8_RATE', last), '휴일 8시간 넘음')
+    pay('NIGHT_PAY', 'night', rule('NIGHT_RATE', last), '야간 가산분만')
+    pay('ABSENT_DED', 'short', Decimal(1), '지각·조퇴·결근, 무급', -1)
     return lines
 
 

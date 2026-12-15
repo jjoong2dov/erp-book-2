@@ -106,6 +106,16 @@ class PayrollTest(TestCase):
         self.month(self.e)
         self.assertEqual(self.lines()['BASE'], 1_011_290 + 1_238_710)
 
+    def test_overtime_uses_wage_of_that_day(self):
+        """20일부터 시급이 20,000 → 10,000원으로 내려가도, 12일 연장은 그날 시급으로."""
+        e = self.e
+        ps.set_pay(e, 'BASE', 4_180_000, dt.date(2027, 3, 1))
+        ps.set_pay(e, 'BASE', 2_090_000, dt.date(2027, 3, 20))
+        self.ot(12, t(12, 18), t(12, 20))
+        self.ot(22, t(22, 18), t(22, 20))
+        self.month(e, {12: (t(12, 9), t(12, 20)), 22: (t(22, 9), t(22, 20))})
+        self.assertEqual(self.lines()['OT_PAY'], 60_000 + 30_000)
+
     def test_missing_attendance_stops(self):
         self.month(self.e)
         DailyAttendance.objects.filter(work_date=dt.date(2027, 3, 10)).delete()

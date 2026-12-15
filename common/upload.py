@@ -6,6 +6,7 @@
 """
 import hashlib
 import io
+import re
 import zipfile
 from decimal import Decimal, InvalidOperation
 
@@ -19,6 +20,9 @@ from .services import BusinessError, audit
 HEADERS = ['구분', '코드', '창고', '수량', '단가', '금액']
 KINDS = {'재고': 'STOCK', '미수금': 'RECV', '미지급금': 'PAY'}
 MAX_BYTES, MAX_UNZIPPED, MAX_ROWS = 5 * 1024 * 1024, 50 * 1024 * 1024, 5000
+
+MAX_WON = 10 ** 13                                           # 한 칸의 상한(10조)
+NUMBER = re.compile(r'(\d+|\d{1,3}(,\d{3})+)(\.\d+)?')
 
 
 def read_rows(data):
@@ -59,8 +63,10 @@ def _number(text, name, places, errors):
         errors.append(f'{name}: 수식이 들어 있습니다. 값으로 붙여 넣으세요')
         return None
     try:
+        if not NUMBER.fullmatch(text):               # '1,5' 나 '1,,000' 을 15, 1000 으로 읽지 않는다
+            raise InvalidOperation
         v = Decimal(text.replace(',', ''))
-        if not v.is_finite() or v <= 0 or v > 10 ** 13:
+        if v <= 0 or v > MAX_WON:
             raise InvalidOperation
         if v != round(v, places):
             errors.append(f'{name}: 소수는 {places}자리까지입니다' if places else f'{name}: 정수여야 합니다')
@@ -98,6 +104,8 @@ def validate(rows):
             if w is None or not w.is_active:
                 e.append(f'없거나 쓰지 않는 창고입니다({wh or "빈칸"})')
             qty, cost = _number(qty_t, '수량', 0, e), _number(cost_t, '단가', 4, e)
+            if qty and cost and qty * cost > MAX_WON:
+                e.append('수량 × 단가가 너무 큽니다. 수량과 단가를 확인하세요')
             if amt_t:
                 e.append('재고 줄의 금액은 비워 두세요(수량 × 단가로 계산합니다)')
             if item and w:

@@ -166,6 +166,82 @@ class PayrollConfirmTest(TestCase):
         with self.assertRaisesMessage(BusinessError, '차이가 없습니다'):
             cf.make_correction(run.pk, dt.date(2027, 5, 10), '또', self.boss)
 
+    def test_negative_correction_and_refund(self):
+        """지급 뒤 감액 정정: 돌려받을 금액만 음수로 기록된다."""
+        acc.open_books(dt.date(2027, 3, 1), 10_000_000, self.boss)
+        run = self.confirmed()
+        full = ps.net(run, self.e)
+        cf.record_payouts(run.pk, PAY, {self.e: full}, self.boss)
+        dd.adjust(self.e, '202703', 'HEALTH', 'SET', 80_000, '공단 고지', self.boss)     # 공제가 6,850 + 장기요양 900 늘어난다
+        c = cf.make_correction(run.pk, dt.date(2027, 5, 10), '고지액 반영', self.boss)
+        cf.confirm_payroll(c.pk, self.boss)
+        self.assertEqual(cf.payout_diff(run), [(self.e, full - 7_750, full)])
+        for bad in (100, -7_751):
+            with self.assertRaisesMessage(BusinessError, '남은 지급액 -7,750원'):
+                cf.record_payouts(run.pk, dt.date(2027, 5, 10), {self.e: bad}, self.boss)
+        cf.record_payouts(c.pk, dt.date(2027, 5, 10), {self.e: -7_750}, self.boss)
+        self.assertEqual((cf.payout_diff(run), cf.payout_diff(c)), ([], []))
+        self.assertEqual(acc.balance('103'), 10_000_000 - full + 7_750)
+        self.assertEqual(acc.balance('253'), -211_180)
+
+    def test_correction_before_payout_lowers_limit(self):
+        run = self.confirmed()
+        full = ps.net(run, self.e)
+        dd.adjust(self.e, '202703', 'HEALTH', 'SET', 80_000, '공단 고지', self.boss)
+        cf.confirm_payroll(cf.make_correction(run.pk, PAY, '고지액', self.boss).pk, self.boss)
+        with self.assertRaisesMessage(BusinessError, '맞지 않습니다'):
+            cf.record_payouts(run.pk, PAY, {self.e: full}, self.boss)
+        cf.record_payouts(run.pk, PAY, {self.e: full - 7_750}, self.boss)
+        self.assertEqual(cf.payout_diff(run), [])
+
+    def test_ordinary_item_not_adjustable(self):
+        with self.assertRaisesMessage(BusinessError, '고정 항목의 금액과 적용일'):
+            dd.adjust(self.e, '202703', 'BASE', 'SET', 4_180_000, '누락', self.boss)
+        dd.adjust(self.e, '202703', 'EXTRA', 'ADD', 100_000, '명절 격려금', self.boss)
+        self.assertEqual(self.full()['EMPINS'], 19_710)                  # 과세 급여에 들어간다
+
+    def test_correction_draft_blocks_its_book_month(self):
+        run = self.confirmed()
+        ps.set_pay(self.e, 'BASE', 2_190_000, dt.date(2027, 3, 1))
+        c = cf.make_correction(run.pk, dt.date(2027, 5, 10), '소급', self.boss)
+        cf.check_before_close('202703')                                  # 3월 장부와는 상관없다
+        with self.assertRaisesMessage(BusinessError, '이달 급여를 확정한 뒤'):
+            cf.check_before_close('202705')
+        self.e.retire_date = dt.date(2027, 4, 30)
+        self.e.save()
+        with self.assertRaisesMessage(BusinessError, '확정하지 않은 급여'):
+            cf.check_before_close('202705')
+        cf.drop_correction(c.pk, self.boss)
+        cf.check_before_close('202705')
+        with self.assertRaisesMessage(BusinessError, '확정하지 않은 정정 급여만'):
+            cf.drop_correction(run.pk, self.boss)
+
+    def test_correction_into_closed_month_rejected(self):
+        run = self.confirmed()
+        ps.set_pay(self.e, 'BASE', 2_190_000, dt.date(2027, 3, 1))
+        from finance.models import PeriodClose
+        PeriodClose.objects.create(yyyymm='202705', kind='PAYROLL', closed_by=self.boss)
+        with self.assertRaisesMessage(BusinessError, '마감된 기간'):
+            cf.make_correction(run.pk, dt.date(2027, 5, 10), '소급', self.boss)
+        self.assertFalse(run.corrections.exists())
+
+    def test_open_books_asks_for_payroll_debts(self):
+        self.confirmed()
+        with self.assertRaisesMessage(BusinessError, '안 준 급여 1,851,040원'):
+            acc.open_books(dt.date(2027, 4, 1), 10_000_000, self.boss)
+        with self.assertRaisesMessage(BusinessError, '보다 적습니다'):
+            acc.open_books(dt.date(2027, 4, 1), 10_000_000, self.boss, payable=0, withheld=0)
+        acc.open_books(dt.date(2027, 4, 1), 10_000_000, self.boss, payable=1_851_040 + 211_180, withheld=238_960)
+        run = ps.PayrollRun.objects.get()
+        cf.record_payouts(run.pk, PAY, {self.e: 1_851_040}, self.boss)
+        self.assertEqual((acc.balance('253'), acc.balance('254')), (-211_180, -238_960))
+
+    def test_health_premium_bounds(self):
+        dd.set_profile(self.e, dt.date(2027, 3, 1), health_base=1_000_000_000)
+        self.assertEqual(self.full()['HEALTH'], 4_000_000)
+        dd.set_profile(self.e, dt.date(2027, 3, 2), health_base=10_000)
+        self.assertEqual(self.full()['HEALTH'], 10_000)
+
     def test_payslip_only_for_owner(self):
         self.confirmed()
         slip = Payslip.objects.get()

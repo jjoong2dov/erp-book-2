@@ -147,14 +147,14 @@ class PayAdjustment(Stamped):
 
 
 class Payout(models.Model):
-    """은행 이체 결과 한 건: 실제로 보낸 금액. 급여대장의 차인 지급액과 대조한다."""
+    """은행 이체 결과 한 건. 보낸 돈은 양수, 정정으로 줄어 돌려받은 돈은 음수. 급여대장의 차인 지급액과 대조한다."""
     run = models.ForeignKey(PayrollRun, on_delete=models.PROTECT, related_name='payouts')
     employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name='+')
     amount = models.BigIntegerField()
     paid_date = models.DateField()
 
     class Meta:
-        constraints = [models.CheckConstraint(condition=Q(amount__gt=0), name='ck_payout_amount')]
+        constraints = [models.CheckConstraint(condition=~Q(amount=0), name='ck_payout_amount')]
 
 
 class Payslip(models.Model):

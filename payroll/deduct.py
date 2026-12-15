@@ -1,7 +1,7 @@
 """2권 17장: 공제 계산.
 
 - 국민연금: 기준소득월액을 상·하한 안으로 넣고 천 원 미만을 버린 뒤 요율(직원·회사 각각).
-- 건강보험: 보수월액 × 요율의 절반씩. 장기요양: 건강보험료 × (장기요양 요율 ÷ 건강보험 요율, 소수 다섯째 자리 반올림).
+- 건강보험: 보수월액 × 요율의 절반씩(월 보험료 상·하한 안에서, 건강보험법 제69조 제6항). 장기요양: 건강보험료 × (장기요양 요율 ÷ 건강보험 요율, 소수 다섯째 자리 반올림).
 - 위 셋은 자격을 얻은 다음 달부터. 단 1일에 입사했으면 그달부터.
 - 고용보험: 그달 과세 급여 × 요율(예제 회사의 방식. 공단 고지액으로 걷는 회사는 조정 입력으로 바꾼다).
 - 소득세: 지급일에 유효한 간이세액표 → 자녀 공제 → 80/100/120%. 지방소득세는 소득세의 10%.
@@ -129,7 +129,11 @@ def compute_full(emp, yyyymm, pay_date):
         if not (on and prof.health_base):
             return none
         r = rule('HEALTH_RATE', last) / 2
-        return cut(prof.health_base * r), f'보수월액 {prof.health_base:,}원 × {float(r * 100):g}%'
+        raw, why = prof.health_base * r, f'보수월액 {prof.health_base:,}원 × {float(r * 100):g}%'
+        lo, hi = rule('HEALTH_MIN', last) / 2, rule('HEALTH_MAX', last) / 2      # 월 보험료 상·하한(노사 합계)의 절반
+        if raw > hi or raw < lo:
+            raw, why = (hi, why + ' → 상한') if raw > hi else (lo, why + ' → 하한')
+        return cut(raw), why
 
     def ltc(base):
         def f():
@@ -184,6 +188,10 @@ def adjust(emp, yyyymm, item_code, mode, amount, reason, user):
     item = PayItem.objects.filter(code=item_code).first()
     if item is None:
         raise BusinessError(f'없는 급여 항목입니다: {item_code}')
+    if item.ordinary:
+        # 통상임금 항목을 여기서 바꾸면 연장·야간·휴일 수당이 옛 시급으로 남는다
+        raise BusinessError(f'{item.name} 은(는) 조정으로 바꾸지 않습니다. 고정 항목의 금액과 적용일을 고치세요. '
+                            '한 번만 주는 돈은 기타 지급(EXTRA)으로 넣으세요.')
     with transaction.atomic():
         old = PayAdjustment.objects.filter(employee=emp, yyyymm=yyyymm, item=item, mode=mode).first()
         a, _ = PayAdjustment.objects.update_or_create(

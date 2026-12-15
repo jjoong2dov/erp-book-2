@@ -11,7 +11,7 @@ CHECKED = dt.date(2026, 12, 15)
 def test_rates():
     for key, value in [('HEALTH_RATE', '0.07'), ('LTC_RATE', '0.0091'), ('EMPINS_RATE', '0.018'),
                        ('EMPINS_FIRM_RATE', '0.0025'), ('NPS_MIN', '400000'), ('NPS_MAX', '6000000'),
-                       ('MEAL_LIMIT', '200000'), ('CHILD_TAX_1', '10000'), ('CHILD_TAX_2', '25000'),
+                       ('HEALTH_MIN', '20000'), ('HEALTH_MAX', '8000000'), ('MEAL_LIMIT', '200000'), ('CHILD_TAX_1', '10000'), ('CHILD_TAX_2', '25000'),
                        ('CHILD_TAX_MORE', '15000')]:
         ps.set_rule(key, value, Y27, '시험용', CHECKED)
     dd.load_tax_table([(0, 2_000_000, [0, 0, 0]), (2_000_000, 3_000_000, [30_000, 20_000, 5_000]),

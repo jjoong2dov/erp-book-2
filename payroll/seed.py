@@ -22,6 +22,7 @@ ITEMS = [
 ]
 # 17장: 공제(직원 몫)와 사업주 부담. 0002 마이그레이션은 위 ITEMS 만 쓰므로 목록을 나눠 둔다.
 DEDUCT_ITEMS = [
+    ('EXTRA', '기타 지급', 'EARN', True, False, 80),
     ('NPS', '국민연금', 'DEDUCT', False, False, 110),
     ('HEALTH', '건강보험', 'DEDUCT', False, False, 120),
     ('LTC', '장기요양보험', 'DEDUCT', False, False, 130),

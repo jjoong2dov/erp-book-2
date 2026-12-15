@@ -97,7 +97,7 @@ def balance(code, until=None, partner=None):
 # ---- 회계 전환 ----
 
 @transaction.atomic
-def open_books(start_date, cash, user, capital=0):
+def open_books(start_date, cash, user, capital=0, payable=None, withheld=None):
     """전환일의 기초잔액 전표를 한 장 만든다. 1권 데이터에서 거래처 잔액·재고 금액을 가져오고,
     보통예금(cash)·자본금(capital)은 사람이 통장·등기부를 보고 넣는다. 남는 차이는 이월이익잉여금.
 
@@ -111,7 +111,12 @@ def open_books(start_date, cash, user, capital=0):
     if (TradeVoucher.objects.filter(voucher_date__gte=start_date).exists()
             or Payment.objects.filter(paid_date__gte=start_date).exists()):
         raise BusinessError('전환일 이후 날짜의 거래가 이미 있습니다. 전환일을 바꾸거나 거래 전에 실행하세요.')
+    payable, withheld = _payroll_opening(start_date, payable, withheld)
     lines = []
+    if payable:
+        lines.append(('253', 0, payable, None, '기초 미지급금(급여·회사 부담 보험료)'))
+    if withheld:
+        lines.append(('254', 0, withheld, None, '기초 예수금(직원 공제)'))
     if cash:
         lines.append(('103', cash, 0, None, '통장 잔액'))
     for p in Partner.objects.order_by('code'):
@@ -139,6 +144,21 @@ def open_books(start_date, cash, user, capital=0):
     e = create_entry(start_date, lines, user, source_type='OPENING', source_id=None, memo='회계 전환 기초잔액')
     BookSetup.objects.create(start_date=start_date, opening=e)
     return e
+
+
+def _payroll_opening(start_date, payable, withheld):
+    """17장: 전환 전에 확정한 급여가 있으면, 아직 안 준 급여·안 낸 보험료와 세금을 사람이 확인해 넣게 한다.
+    보험료·세금을 냈는지는 이 ERP 에 기록이 없어 자동으로 알 수 없다."""
+    from payroll.confirm import unpaid_before
+    unpaid = unpaid_before(start_date)
+    if unpaid is None:                                   # 전환 전 급여가 없다
+        return payable or 0, withheld or 0
+    if payable is None or withheld is None:
+        raise BusinessError(f'전환일 전에 확정한 급여가 있습니다(안 준 급여 {unpaid:,}원). 미지급금(payable)과 '
+                            '예수금(withheld)의 기초잔액을 급여대장과 납부 내역을 보고 넣으세요. 없으면 0 을 넣습니다.')
+    if payable < unpaid:
+        raise BusinessError(f'미지급금 {payable:,}원이 아직 안 준 급여 {unpaid:,}원보다 적습니다.')
+    return payable, withheld
 
 
 def stock_by_account():

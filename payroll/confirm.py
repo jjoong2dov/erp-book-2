@@ -10,7 +10,7 @@ from finance.services import ensure_period_open
 from hr.models import Employee
 
 from .deduct import compute_all
-from .models import Payout, PayrollRun, Payslip
+from .models import PayLine, Payout, PayrollRun, Payslip
 from .services import employees_in, month_range, net, save_lines
 
 
@@ -78,6 +78,9 @@ def make_correction(original_id, pay_date, reason, user):
         raise BusinessError('확정한 정기 급여만 정정합니다.')
     if not reason:
         raise BusinessError('정정하는 이유를 적어 주세요.')
+    if pay_date < o.pay_date:
+        raise BusinessError('정정분 지급일은 원래 지급일보다 앞설 수 없습니다.')
+    ensure_period_open(pay_date, 'PAYROLL')             # 마감한 달이면 만들지도 않는다(마감과 같은 잠금으로 줄을 선다)
     if o.corrections.filter(status='DRAFT').exists():
         raise BusinessError('확정하지 않은 정정 급여가 이미 있습니다.')
     rows = _difference(o)
@@ -90,34 +93,71 @@ def make_correction(original_id, pay_date, reason, user):
     return run
 
 
+def _family(run):
+    """원래 급여와 확정한 정정을 한 묶음으로. 줄 돈과 준 돈은 늘 이 묶음으로 견준다."""
+    root = run.corrects or run
+    return [r for r in [root, *root.corrections.order_by('pk')] if r.status == 'CONFIRMED']
+
+
+def _due_paid(runs, emp):
+    paid = Payout.objects.filter(run__in=runs, employee=emp).aggregate(s=Sum('amount'))['s'] or 0
+    return sum(net(r, emp) for r in runs), paid
+
+
 @transaction.atomic
 def record_payouts(run_id, paid_date, amounts, user):
-    """은행 이체 결과 넣기. amounts: {직원: 실제 보낸 금액}. 급여대장보다 많이 보낸 기록은 거부한다."""
-    run = PayrollRun.objects.select_for_update().get(pk=run_id)
+    """은행 이체 결과 넣기. amounts: {직원: 금액}. 보낸 돈은 양수, 돌려받은 돈은 음수.
+    원래 급여와 정정을 합친 '남은 금액'을 넘거나 방향이 반대인 기록은 거부한다."""
+    run = PayrollRun.objects.get(pk=run_id)
+    PayrollRun.objects.select_for_update().get(pk=run.corrects_id or run.pk)    # 묶음의 첫 급여로 줄을 세운다
     if run.status != 'CONFIRMED':
         raise BusinessError('확정한 급여만 지급합니다.')
-    ensure_period_open(paid_date)                       # 돈이 나가는 거래라 업무 마감을 따른다
+    ensure_period_open(paid_date)                       # 돈이 움직이는 거래라 업무 마감을 따른다
+    runs = _family(run)
     for emp, amount in amounts.items():
-        done = run.payouts.filter(employee=emp).aggregate(s=Sum('amount'))['s'] or 0
-        if amount <= 0 or done + amount > net(run, emp):
-            raise BusinessError(f'{emp.name}: 지급액 {amount:,}원이 남은 지급액 {net(run, emp) - done:,}원과 맞지 않습니다.')
-        p = Payout.objects.create(run=run, employee=emp, amount=amount, paid_date=paid_date)
-        on_payout(p, user)
+        due, paid = _due_paid(runs, emp)
+        left = due - paid
+        if not (0 < amount <= left or left <= amount < 0):
+            raise BusinessError(f'{emp.name}: {amount:,}원은 남은 지급액 {left:,}원과 맞지 않습니다'
+                                + ('(돌려받을 금액은 음수로 적습니다).' if left < 0 else '.'))
+        on_payout(Payout.objects.create(run=run, employee=emp, amount=amount, paid_date=paid_date), user)
     audit(user, 'PAYOUT', run, after={'people': len(amounts), 'total': sum(amounts.values())})
 
 
 def payout_diff(run):
-    """급여대장 ↔ 지급액 대사: [(직원, 차인 지급액, 실제 지급액)] 다른 사람만."""
-    paid = dict(run.payouts.values_list('employee').annotate(s=Sum('amount')))
-    return [(e, net(run, e), paid.get(e.pk, 0)) for e in _people(run) if net(run, e) != paid.get(e.pk, 0)]
+    """급여대장 ↔ 지급액 대사: [(직원, 줄 돈, 준 돈)] 다른 사람만. 정정까지 합쳐서 본다."""
+    runs = _family(run)
+    people = Employee.objects.filter(pk__in=PayLine.objects.filter(run__in=runs).values('employee')).order_by('emp_no')
+    return [(e, *dp) for e in people for dp in [_due_paid(runs, e)] if dp[0] != dp[1]]
+
+
+def unpaid_before(day):
+    """day 전 장부에 적힐 급여 중 아직 안 준 금액. 그런 급여가 하나도 없으면 None(회계 전환에서 쓴다)."""
+    runs = [r for r in PayrollRun.objects.filter(status='CONFIRMED') if _book_day(r) < day]
+    if not runs:
+        return None
+    due = sum(net(r, e) for r in runs for e in _people(r))
+    return due - (Payout.objects.filter(run__in=runs).aggregate(s=Sum('amount'))['s'] or 0)
+
+
+@transaction.atomic
+def drop_correction(run_id, user):
+    """확정하지 않은 정정 급여를 버린다(지급일을 바꾸려면 버리고 다시 만든다)."""
+    run = PayrollRun.objects.select_for_update().get(pk=run_id)
+    if run.kind != 'CORRECTION' or run.status != 'DRAFT':
+        raise BusinessError('확정하지 않은 정정 급여만 버릴 수 있습니다.')
+    audit(user, 'DELETE', run, before={'yyyymm': run.yyyymm, 'lines': run.lines.count()})
+    run.delete()
 
 
 def check_before_close(yyyymm):
-    """급여 마감 전: 그달 재직자가 있으면 정기 급여가 확정돼 있어야 하고, 쓰다 만 정정이 없어야 한다."""
+    """급여 마감 전: 그달 재직자가 있으면 정기 급여가 확정돼 있어야 하고, 이달까지 장부에 적힐 급여가 작성 중이면 안 된다."""
     if employees_in(yyyymm) and not PayrollRun.objects.filter(yyyymm=yyyymm, kind='REGULAR',
                                                               status='CONFIRMED').exists():
         raise BusinessError('이달 급여를 확정한 뒤에 급여 마감을 하세요.')
-    if PayrollRun.objects.filter(yyyymm=yyyymm, status='DRAFT').exists():
+    # 정정 급여는 일한 달(yyyymm)이 아니라 정정분 지급일이 속한 달의 장부에 적힌다
+    last = month_range(yyyymm)[1]
+    if any(_book_day(r) <= last for r in PayrollRun.objects.filter(status='DRAFT')):
         raise BusinessError('확정하지 않은 급여가 있습니다.')
 
 

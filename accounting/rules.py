@@ -155,7 +155,8 @@ def on_payroll(run, day, user):
 def on_payout(p, user):
     if not _on(p.paid_date):
         return None
-    return create_entry(p.paid_date, [('253', p.amount, 0, None, '급여 지급'), ('103', 0, p.amount, None, '급여 지급')],
+    memo = '급여 지급' if p.amount > 0 else '급여 회수'
+    return create_entry(p.paid_date, [_side('253', p.amount, memo), _side('103', -p.amount, memo)],
                         user, source_type='PAYOUT', source_id=p.pk, memo=f'급여 지급 {p.run.yyyymm}')
 
 

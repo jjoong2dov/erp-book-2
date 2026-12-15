@@ -74,6 +74,12 @@ class UploadTest(TestCase):
         self.assertNotIn(6, e)
         self.assertIn('6번째 줄과 겹칩니다', e[7])
 
+    def test_wrong_commas_and_huge_amount(self):
+        e = self.errors(('재고', 'P001', 'W1', '1,5', '1,,000', None), ('재고', 'N001', 'W1', '10000000000000', 10000, None))
+        self.assertIn('수량: 0보다 큰 숫자가 아닙니다(1,5)', e[2])
+        self.assertIn('단가: 0보다 큰 숫자가 아닙니다(1,,000)', e[2])
+        self.assertIn('너무 큽니다', e[3])
+
     def test_one_bad_row_blocks_all(self):
         b = self.start([*GOOD, ('재고', 'X999', 'W1', 1, 1, None)])
         with self.assertRaisesMessage(BusinessError, '문제가 있는 줄이 1개'):
