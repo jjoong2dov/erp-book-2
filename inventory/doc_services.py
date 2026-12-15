@@ -3,6 +3,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import connection, transaction
 
+from common.money import won
 from common.services import BusinessError, audit, next_doc_no
 
 from .models import (AdjustmentLine, ReturnDoc, ReturnLine, StockAdjustment, StockBalance,
@@ -79,7 +80,7 @@ def confirm_return(doc_id, user):
             # 판매 반품: 나갈 때의 원가(o.amount)를 수량 비율로 나눠 되돌린다. 누적 몫의 차이로
             # 계산하므로 여러 번 나눠 반품해도 전부 돌아오면 출고 원가와 1원도 다르지 않다.
             def share(n):
-                return int((Decimal(o.amount) * n / o.qty).quantize(Decimal('1'), ROUND_HALF_UP))
+                return won(Decimal(o.amount) * n / o.qty)
             before = done[o.pk]
             done[o.pk] = before + l.qty
             amount = share(before + l.qty) - share(before)
