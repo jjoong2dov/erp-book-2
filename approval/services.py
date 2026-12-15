@@ -2,15 +2,20 @@ from django.db import transaction
 from django.utils import timezone
 
 from common.services import BusinessError
-from purchase import services as ps
-from purchase.models import PurchaseOrder
 
 from .models import ApprovalDoc, ApprovalHistory, ApprovalLine
+from .registry import kind_of
+
+
+def submit(po_id, approvers, user, comment=''):
+    """발주를 결재에 올린다(1권 함수 이름 그대로). approvers: 순서대로 결재할 사용자 목록."""
+    return submit_doc('PO', po_id, approvers, user, comment)
 
 
 @transaction.atomic
-def submit(po_id, approvers, user, comment=''):
-    """발주를 결재에 올린다. approvers: 순서대로 결재할 사용자 목록."""
+def submit_doc(kind_code, target_id, approvers, user, comment=''):
+    """어떤 종류의 문서든 결재에 올린다."""
+    k = kind_of(kind_code)
     if not approvers:
         raise BusinessError('결재자를 한 명 이상 지정하세요.')
     if len({a.pk for a in approvers}) != len(approvers):
@@ -19,15 +24,19 @@ def submit(po_id, approvers, user, comment=''):
         raise BusinessError('자기 문서를 직접 결재할 수 없습니다.')
     if any(not a.is_active for a in approvers):
         raise BusinessError('퇴사했거나 사용 중지된 결재자가 있습니다.')
-    if PurchaseOrder.objects.get(pk=po_id).created_by_id != user.pk:
+    if k.get(target_id).created_by_id != user.pk:
         raise BusinessError('작성자만 결재에 올릴 수 있습니다.')
-    po = ps.submit_order(po_id, user)
-    doc = ApprovalDoc.objects.create(order=po, title=f'발주 승인 {po.doc_no} {po.partner_name}',
+    target = k.submit(target_id, user)
+    doc = ApprovalDoc.objects.create(kind=k.code, **{k.field: target}, title=k.title(target),
                                      drafter=user, created_by=user, updated_by=user)
     for step, a in enumerate(approvers, 1):
         ApprovalLine.objects.create(doc=doc, step=step, approver=a)
     ApprovalHistory.objects.create(doc=doc, actor=user, action='SUBMIT', comment=comment)
     return doc
+
+
+def target_id(doc):
+    return getattr(doc, kind_of(doc.kind).field + '_id')
 
 
 def _lock(doc_id):
@@ -52,7 +61,7 @@ def approve(doc_id, user, comment=''):
     else:
         doc.status = 'APPROVED'
         doc.save(update_fields=['status', 'updated_at'])
-        ps.approve_order(doc.order_id, user)  # 마지막 승인 = 발주 확정
+        kind_of(doc.kind).approved(target_id(doc), user)   # 마지막 승인 = 대상 문서의 승인 처리(같은 트랜잭션)
     return doc
 
 
@@ -69,7 +78,7 @@ def reject(doc_id, user, comment):
     doc.status = 'REJECTED'
     doc.save(update_fields=['status', 'updated_at'])
     ApprovalHistory.objects.create(doc=doc, actor=user, action='REJECT', comment=comment)
-    ps.reject_order(doc.order_id, user)
+    kind_of(doc.kind).rejected(target_id(doc), user)
     return doc
 
 
@@ -84,7 +93,7 @@ def recall(doc_id, user):
     doc.status = 'RECALLED'
     doc.save(update_fields=['status', 'updated_at'])
     ApprovalHistory.objects.create(doc=doc, actor=user, action='RECALL')
-    ps.recall_order(doc.order_id, user)
+    kind_of(doc.kind).recalled(target_id(doc), user)
     return doc
 
 

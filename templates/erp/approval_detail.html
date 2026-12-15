@@ -1,11 +1,12 @@
 {% extends 'base.html' %}{% load erp %}
 {% block content %}
 <h4>{{ doc.title }} <span class="badge bg-secondary">{{ doc.get_status_display }}</span></h4>
-<p>발주 금액 {{ po.total|won }}원 · 거래처 {{ po.partner_name }} · 올린 사람 {{ doc.drafter.username }}</p>
+<p>올린 사람 {{ doc.drafter }}{% if po %} · 발주 금액 {{ po.total|won }}원 · 거래처 {{ po.partner_name }}{% endif %}</p>
+{% if facts %}<table class="table table-sm w-auto"><tbody>{% for k, v in facts %}<tr><th>{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 <table class="table table-sm w-auto"><thead><tr><th>순서</th><th>결재자</th><th>상태</th><th>의견</th></tr></thead><tbody>
-{% for l in lines %}<tr {% if doc.status == 'IN_PROGRESS' and l.step == doc.current_step %}class="table-warning"{% endif %}><td>{{ l.step }}</td><td>{{ l.approver.username }}</td><td>{{ l.status }}</td><td>{{ l.comment }}</td></tr>{% endfor %}</tbody></table>
-<table class="table table-sm"><thead><tr><th>품목</th><th class="num">수량</th><th class="num">단가</th><th class="num">금액</th></tr></thead><tbody>
-{% for l in po.lines.all %}<tr><td>{{ l.item_name }}</td><td class="num">{{ l.qty|won }}</td><td class="num">{{ l.price|won }}</td><td class="num">{{ l.amount|won }}</td></tr>{% endfor %}</tbody></table>
+{% for l in lines %}<tr {% if doc.status == 'IN_PROGRESS' and l.step == doc.current_step %}class="table-warning"{% endif %}><td>{{ l.step }}</td><td>{{ l.approver }}</td><td>{{ l.status|ko }}</td><td>{{ l.comment }}</td></tr>{% endfor %}</tbody></table>
+{% if po %}<table class="table table-sm"><thead><tr><th>품목</th><th class="num">수량</th><th class="num">단가</th><th class="num">금액</th></tr></thead><tbody>
+{% for l in po.lines.all %}<tr><td>{{ l.item_name }}</td><td class="num">{{ l.qty|won }}</td><td class="num">{{ l.price|won }}</td><td class="num">{{ l.amount|won }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 {% if my_turn %}<form method="post" class="d-flex gap-2 mb-3">{% csrf_token %}
 <input class="form-control" name="comment" placeholder="의견 (반려할 때는 꼭)">
 <button class="btn btn-success" formaction="{% url 'approval_act' doc.pk 'approve' %}">승인</button>
@@ -13,8 +14,8 @@
 {% if doc.status == 'IN_PROGRESS' and doc.drafter == user %}<form method="post" action="{% url 'approval_act' doc.pk 'recall' %}">{% csrf_token %}<button class="btn btn-outline-secondary btn-sm">회수</button></form>{% endif %}
 <h6 class="mt-3">첨부</h6>
 <ul>{% for a in doc.attachments.all %}<li><a href="{% url 'attach_download' a.pk %}">{{ a.original_name }}</a> ({{ a.size|filesizeformat }}, {{ a.uploader.username }})</li>{% empty %}<li>없습니다.</li>{% endfor %}</ul>
-<form method="post" enctype="multipart/form-data" action="{% url 'attach_upload' doc.pk %}" class="d-flex gap-2 mb-3">{% csrf_token %}
-<input type="file" class="form-control form-control-sm w-auto" name="file"><button class="btn btn-sm btn-outline-primary">첨부</button></form>
+{% if can_attach %}<form method="post" enctype="multipart/form-data" action="{% url 'attach_upload' doc.pk %}" class="d-flex gap-2 mb-3">{% csrf_token %}
+<input type="file" class="form-control form-control-sm w-auto" name="file"><button class="btn btn-sm btn-outline-primary">첨부</button></form>{% endif %}
 <h6 class="mt-3">이력</h6>
-<ul>{% for h in history %}<li>{{ h.at|date:'Y-m-d H:i' }} {{ h.actor.username }} {{ h.action }} {{ h.comment }}</li>{% endfor %}</ul>
+<ul>{% for h in history %}<li>{{ h.at|date:'Y-m-d H:i' }} {{ h.actor }} {{ h.action|ko }} {{ h.comment }}</li>{% endfor %}</ul>
 {% endblock %}

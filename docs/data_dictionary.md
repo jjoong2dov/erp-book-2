@@ -860,13 +860,15 @@
 | current_step | smallint | 아니오 |  |
 | created_by_id | bigint | 예 |  |
 | drafter_id | bigint | 아니오 |  |
-| order_id | bigint | 아니오 |  |
+| order_id | bigint | 예 |  |
 | updated_by_id | bigint | 예 |  |
+| kind | character varying(10) | 아니오 | 'PO'::character varying |
 
 제약:
 
 - `approval_approvaldoc_current_step_check` CHECK ((current_step >= 0))
 - `ck_approval_status` CHECK (((status)::text = ANY ((ARRAY['IN_PROGRESS'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'RECALLED'::character varying])::text[])))
+- `ck_approval_target` CHECK ((((kind)::text = 'PO'::text) AND (order_id IS NOT NULL)))
 - `approval_approvaldoc_created_by_id_f1b59d73_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 - `approval_approvaldoc_drafter_id_d0edc2a7_fk_accounts_user_id` FOREIGN KEY (drafter_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 - `approval_approvaldoc_order_id_71c3ee46_fk_purchase_` FOREIGN KEY (order_id) REFERENCES purchase_purchaseorder(id) DEFERRABLE INITIALLY DEFERRED

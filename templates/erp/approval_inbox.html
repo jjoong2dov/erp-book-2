@@ -2,9 +2,9 @@
 {% block content %}
 <h4>결재함</h4>
 <h6 class="mt-3">받은 결재 (내 차례)</h6>
-<ul>{% for d in todo %}<li><a href="{% url 'approval_detail' d.pk %}">{{ d.title }}</a> · 올린 사람 {{ d.drafter.username }}</li>{% empty %}<li>없습니다.</li>{% endfor %}</ul>
+<ul>{% for d in todo %}<li><a href="{% url 'approval_detail' d.pk %}">{{ d.title }}</a> · 올린 사람 {{ d.drafter }}</li>{% empty %}<li>없습니다.</li>{% endfor %}</ul>
 <h6>올린 결재</h6>
 <ul>{% for d in sent %}<li><a href="{% url 'approval_detail' d.pk %}">{{ d.title }}</a> — {{ d.get_status_display }}</li>{% empty %}<li>없습니다.</li>{% endfor %}</ul>
-<h6>끝난 결재 (내가 결재선에 있던 것)</h6>
+<h6>처리한 결재</h6>
 <ul>{% for d in done %}<li><a href="{% url 'approval_detail' d.pk %}">{{ d.title }}</a> — {{ d.get_status_display }}</li>{% empty %}<li>없습니다.</li>{% endfor %}</ul>
 {% endblock %}
