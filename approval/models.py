@@ -23,6 +23,8 @@ class ApprovalDoc(Stamped):
                                 related_name='approvals')
     overtime = models.ForeignKey('hr.OvertimeRequest', on_delete=models.PROTECT, null=True, blank=True,
                                  related_name='approvals')
+    leave = models.ForeignKey('hr.LeaveRequest', on_delete=models.PROTECT, null=True, blank=True,
+                              related_name='approvals')
     title = models.CharField(max_length=200)
     drafter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
                                 related_name='drafted_approvals')
@@ -40,9 +42,10 @@ class ApprovalDoc(Stamped):
             # 종류에 맞는 칸 하나만 채운다(나머지는 비어야 한다)
             # (14장부터는 칸이 넷이라, 채워진 칸 수를 세는 식으로 쓴다)
             models.CheckConstraint(condition=(Q(kind='PO', order__isnull=False) | Q(kind='PR', request__isnull=False) |
-                                              Q(kind='EX', expense__isnull=False) | Q(kind='OT', overtime__isnull=False)),
+                                              Q(kind='EX', expense__isnull=False) | Q(kind='OT', overtime__isnull=False) |
+                                              Q(kind='LV', leave__isnull=False)),
                                    name='ck_approval_target'),
-            models.CheckConstraint(condition=Exact(Func(F('order'), F('request'), F('expense'), F('overtime'),
+            models.CheckConstraint(condition=Exact(Func(F('order'), F('request'), F('expense'), F('overtime'), F('leave'),
                                                         function='num_nonnulls', output_field=models.IntegerField()), 1),
                                    name='ck_approval_one_target'),
             models.UniqueConstraint(fields=['request'], condition=Q(status='IN_PROGRESS'),

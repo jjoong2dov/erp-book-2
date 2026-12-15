@@ -31,3 +31,10 @@ def register_all():
                   title=lambda o: f'초과 근무 {o.doc_no} {o.employee.name} {o.work_date}',
                   submit=at.submit_ot, approved=at.approve_ot, rejected=at.reject_ot, recalled=at.recall_ot,
                   amount=lambda o: 0))
+    from hr import leave as lv
+    from hr.models import LeaveRequest
+    register(Kind(code='LV', name='휴가', field='leave',
+                  get=lambda pk: LeaveRequest.objects.get(pk=pk),
+                  title=lambda r: f'휴가 {r.doc_no} {r.employee.name} {r.start_date}~{r.end_date}',
+                  submit=lv.submit_leave, approved=lv.approve_leave, rejected=lv.reject_leave, recalled=lv.recall_leave,
+                  amount=lambda r: 0))

@@ -141,3 +141,53 @@ class DailyAttendance(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['employee', 'work_date'], name='uq_daily_attendance'),
                        models.CheckConstraint(condition=Q(regular__lte=480), name='ck_daily_regular')]
+
+
+# ---- 2권 15장: 휴가와 연차 ----
+
+class LeaveGrant(models.Model):
+    """연차 발생 한 건. 발생분마다 쓸 수 있는 기간(만료일)이 다르므로 한 줄씩 둔다."""
+    MONTHLY, ANNUAL = 'MONTHLY', 'ANNUAL'
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name='leave_grants')
+    kind = models.CharField(max_length=8, choices=[(MONTHLY, '1년 미만 월 단위'), (ANNUAL, '1년 단위')])
+    grant_date = models.DateField()
+    expire_date = models.DateField()         # 이날부터는 못 쓴다
+    days = models.DecimalField(max_digits=4, decimal_places=1)
+    note = models.CharField(max_length=100, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['employee', 'kind', 'grant_date'], name='uq_leave_grant'),
+                       models.CheckConstraint(condition=Q(days__gt=0), name='ck_leave_grant_days'),
+                       models.CheckConstraint(condition=Q(expire_date__gt=F('grant_date')), name='ck_leave_grant_expire')]
+
+
+class LeaveRequest(Stamped):
+    """휴가 신청(결재 종류 LV). 반차(AM/PM)는 예제 회사의 규정이다(법정 단위가 아님)."""
+    DRAFT, SUBMITTED, APPROVED, REJECTED, CANCELED = 'DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELED'
+    STATUSES = [(DRAFT, '작성'), (SUBMITTED, '결재 중'), (APPROVED, '승인'), (REJECTED, '반려'), (CANCELED, '취소')]
+    doc_no = models.CharField(max_length=20, unique=True)
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name='leave_requests')
+    start_date = models.DateField()
+    end_date = models.DateField()
+    unit = models.CharField(max_length=3, choices=[('DAY', '종일'), ('AM', '오전 반차'), ('PM', '오후 반차')],
+                            default='DAY')
+    days = models.DecimalField(max_digits=4, decimal_places=1)
+    reason = models.CharField(max_length=200, blank=True)
+    status = models.CharField(max_length=10, choices=STATUSES, default=DRAFT, db_default=DRAFT)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(end_date__gte=F('start_date')), name='ck_leave_dates'),
+            models.CheckConstraint(condition=Q(unit='DAY') | Q(end_date=F('start_date')), name='ck_leave_half_one_day'),
+            models.CheckConstraint(condition=Q(days__gt=0), name='ck_leave_days'),
+        ]
+
+
+class LeaveUse(models.Model):
+    """어느 발생분에서 며칠을 썼나(먼저 만료되는 발생분부터). 취소는 음수 줄."""
+    request = models.ForeignKey(LeaveRequest, on_delete=models.PROTECT, related_name='uses')
+    grant = models.ForeignKey(LeaveGrant, on_delete=models.PROTECT, related_name='uses')
+    days = models.DecimalField(max_digits=4, decimal_places=1)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=~Q(days=0), name='ck_leave_use_days')]
