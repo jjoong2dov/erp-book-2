@@ -1781,3 +1781,118 @@
 
 - `hr_workschedule_code_400f1b09_like` btree (code varchar_pattern_ops)
 
+## 급여
+
+### payroll_employeepay
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| amount | bigint | 아니오 |  |
+| period | daterange | 아니오 |  |
+| employee_id | bigint | 아니오 |  |
+| item_id | bigint | 아니오 |  |
+
+제약:
+
+- `ck_employee_pay_amount` CHECK ((amount >= 0))
+- `payroll_employeepay_employee_id_19349253_fk_hr_employee_id` FOREIGN KEY (employee_id) REFERENCES hr_employee(id) DEFERRABLE INITIALLY DEFERRED
+- `payroll_employeepay_item_id_3a234ac5_fk_payroll_payitem_id` FOREIGN KEY (item_id) REFERENCES payroll_payitem(id) DEFERRABLE INITIALLY DEFERRED
+- `ex_employee_pay_period` EXCLUDE USING gist (employee_id WITH =, item_id WITH =, period WITH &&)
+
+인덱스:
+
+- `payroll_employeepay_employee_id_19349253` btree (employee_id)
+- `payroll_employeepay_item_id_3a234ac5` btree (item_id)
+
+### payroll_payitem
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| code | character varying(20) | 아니오 |  |
+| name | character varying(50) | 아니오 |  |
+| kind | character varying(6) | 아니오 |  |
+| taxable | boolean | 아니오 |  |
+| ordinary | boolean | 아니오 |  |
+| sort | smallint | 아니오 |  |
+
+제약:
+
+- `ck_pay_item_deduct_flags` CHECK ((((kind)::text = 'EARN'::text) OR ((NOT ordinary) AND (NOT taxable))))
+- `ck_pay_item_kind` CHECK (((kind)::text = ANY ((ARRAY['EARN'::character varying, 'DEDUCT'::character varying])::text[])))
+- `payroll_payitem_sort_check` CHECK ((sort >= 0))
+- `payroll_payitem_code_key` UNIQUE (code)
+
+인덱스:
+
+- `payroll_payitem_code_8a1e33d2_like` btree (code varchar_pattern_ops)
+
+### payroll_payline
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| amount | bigint | 아니오 |  |
+| basis | character varying(300) | 아니오 |  |
+| employee_id | bigint | 아니오 |  |
+| item_id | bigint | 아니오 |  |
+| run_id | bigint | 아니오 |  |
+
+제약:
+
+- `payroll_payline_employee_id_21b36a73_fk_hr_employee_id` FOREIGN KEY (employee_id) REFERENCES hr_employee(id) DEFERRABLE INITIALLY DEFERRED
+- `payroll_payline_item_id_59b29e62_fk_payroll_payitem_id` FOREIGN KEY (item_id) REFERENCES payroll_payitem(id) DEFERRABLE INITIALLY DEFERRED
+- `payroll_payline_run_id_f7fffa24_fk_payroll_payrollrun_id` FOREIGN KEY (run_id) REFERENCES payroll_payrollrun(id) DEFERRABLE INITIALLY DEFERRED
+- `uq_pay_line` UNIQUE (run_id, employee_id, item_id)
+
+인덱스:
+
+- `payroll_payline_employee_id_21b36a73` btree (employee_id)
+- `payroll_payline_item_id_59b29e62` btree (item_id)
+- `payroll_payline_run_id_f7fffa24` btree (run_id)
+
+### payroll_payrollrun
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| created_at | timestamp with time zone | 아니오 |  |
+| updated_at | timestamp with time zone | 아니오 |  |
+| yyyymm | character varying(6) | 아니오 |  |
+| kind | character varying(10) | 아니오 |  |
+| pay_date | date | 아니오 |  |
+| status | character varying(10) | 아니오 | 'DRAFT'::character varying |
+| corrects_id | bigint | 예 |  |
+| created_by_id | bigint | 예 |  |
+| updated_by_id | bigint | 예 |  |
+
+제약:
+
+- `ck_payroll_correction` CHECK ((((corrects_id IS NULL) AND ((kind)::text = 'REGULAR'::text)) OR ((corrects_id IS NOT NULL) AND ((kind)::text = 'CORRECTION'::text))))
+- `payroll_payrollrun_corrects_id_55cd8553_fk_payroll_p` FOREIGN KEY (corrects_id) REFERENCES payroll_payrollrun(id) DEFERRABLE INITIALLY DEFERRED
+- `payroll_payrollrun_created_by_id_cabe70b0_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `payroll_payrollrun_updated_by_id_1fc44105_fk_accounts_user_id` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+
+인덱스:
+
+- `payroll_payrollrun_corrects_id_55cd8553` btree (corrects_id)
+- `payroll_payrollrun_created_by_id_cabe70b0` btree (created_by_id)
+- `payroll_payrollrun_updated_by_id_1fc44105` btree (updated_by_id)
+- `uq_payroll_regular` btree (yyyymm) WHERE ((kind)::text = 'REGULAR'::text)
+
+### payroll_payrule
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| key | character varying(30) | 아니오 |  |
+| value | numeric(14,6) | 아니오 |  |
+| period | daterange | 아니오 |  |
+| source | character varying(200) | 아니오 |  |
+| checked_on | date | 아니오 |  |
+
+제약:
+
+- `ex_pay_rule_period` EXCLUDE USING gist (key WITH =, period WITH &&)
+

@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     'finance',
     'hr',
     'accounting',
+    'payroll',
 ]
 
 AUTH_USER_MODEL = 'accounts.User'

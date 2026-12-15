@@ -16,6 +16,7 @@ from inventory import doc_views as dv
 from inventory import move_views as mvv
 from inventory import views as iv
 from masters import views as mv
+from payroll import run_views as rnv
 from purchase import request_views as rqv
 from purchase import views as pv
 from sales import views as sv
@@ -136,4 +137,13 @@ urlpatterns = [
     path('leaves/<int:pk>/', tv.leave_detail, name='leave_detail'),
     path('leaves/<int:pk>/submit/', tv.leave_submit, name='leave_submit'),
     path('leaves/<int:pk>/cancel/', tv.leave_cancel, name='leave_cancel'),
+    path('payroll/', rnv.payroll_list, name='payroll_list'),                               # 16~17장
+    path('payroll/new/', rnv.payroll_new, name='payroll_new'),
+    path('payroll/pays/', rnv.pay_list, name='pay_list'),
+    path('payroll/pays/new/', rnv.pay_set, name='pay_set'),
+    path('payroll/rules/', rnv.payrule_list, name='payrule_list'),
+    path('payroll/rules/new/', rnv.payrule_new, name='payrule_new'),
+    path('payroll/<int:pk>/', rnv.payroll_detail, name='payroll_detail'),
+    path('payroll/<int:pk>/person/<int:emp>/', rnv.payroll_person, name='payroll_person'),
+    path('payroll/<int:pk>/<str:action>/', rnv.payroll_act, name='payroll_act'),
 ]

@@ -91,7 +91,7 @@ class ScreenTest(TestCase):
     def test_lists_open_for_their_role(self):
         for user, names in {
             'seo': ['dept_tree', 'employee_list', 'holiday_list', 'rule_list', 'approver_change', 'attendance_month', 'leave_balance',
-                    'punch_new', 'overtime_list', 'leave_list'],
+                    'payroll_list', 'pay_list', 'payrule_list', 'punch_new', 'overtime_list', 'leave_list'],
             'choi': ['journal_list', 'trial_balance', 'income', 'position', 'reconcile', 'books_open', 'expense_list'],
             'han': ['transfer_list', 'request_list'],
         }.items():
