@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}예제상사 ERP{% endblock %}</title>
 <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}">
-<style>td.num,th.num{text-align:right}.table td{vertical-align:middle}</style>
+<style>.btn{white-space:nowrap}td.num,th.num{text-align:right}.table td{vertical-align:middle}</style>
 </head>
 <body>
 <nav class="navbar navbar-expand-lg bg-dark navbar-dark mb-3">
@@ -34,9 +34,16 @@
     <li><a class="dropdown-item" href="{% url 'movement' %}">재고 수불부</a></li>
     {% if perms.inventory.view_returndoc %}<li><a class="dropdown-item" href="{% url 'return_list' %}">반품</a></li>{% endif %}
     {% if perms.inventory.add_stockadjustment %}<li><a class="dropdown-item" href="{% url 'adjust_new' %}">재고 조정</a></li>{% endif %}
-    {% if perms.inventory.view_stockcount %}<li><a class="dropdown-item" href="{% url 'count_list' %}">재고 실사</a></li>{% endif %}</ul></li>
+    {% if perms.inventory.view_stockcount %}<li><a class="dropdown-item" href="{% url 'count_list' %}">재고 실사</a></li>{% endif %}
+    </ul></li>
    {% endif %}
    <li class="nav-item"><a class="nav-link" href="{% url 'approval_inbox' %}">결재함</a></li>
+   {% if perms.accounts.view_department %}
+   <li class="nav-item dropdown"><a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">인사</a>
+    <ul class="dropdown-menu">
+    {% if perms.accounts.view_department %}<li><a class="dropdown-item" href="{% url 'dept_tree' %}">부서</a></li>{% endif %}
+    </ul></li>
+   {% endif %}
    {% if perms.finance.view_tradevoucher %}
    <li class="nav-item dropdown"><a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">재무</a>
     <ul class="dropdown-menu"><li><a class="dropdown-item" href="{% url 'voucher_list' %}">거래 전표</a></li>

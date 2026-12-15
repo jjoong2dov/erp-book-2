@@ -15,6 +15,16 @@ class Stamped(models.Model):
         abstract = True
 
 
+class DeptStamped(models.Model):
+    """2권 4장: 문서를 만든 당시의 부서. 작성자가 나중에 부서를 옮겨도 문서는 그대로 남는다."""
+    dept = models.ForeignKey('accounts.Department', on_delete=models.PROTECT, null=True, blank=True,
+                             related_name='+')
+    dept_name = models.CharField(max_length=100, blank=True)  # 만든 당시 부서 이름
+
+    class Meta:
+        abstract = True
+
+
 class CommonCodeGroup(models.Model):
     code = models.CharField(max_length=30, unique=True)
     name = models.CharField(max_length=100)

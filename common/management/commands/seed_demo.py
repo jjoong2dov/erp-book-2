@@ -24,14 +24,18 @@ ROLES = {
     '기준정보': ['masters.view_partner', 'masters.change_partner', 'masters.add_partner',
                  'masters.view_item', 'masters.change_item', 'masters.add_item',
                  'masters.view_partnerprice', 'masters.add_partnerprice', 'masters.change_partnerprice'],
+    # ---- 2권 ----
+    '인사': ['accounts.view_department', 'accounts.change_department'],
 }
 # (아이디, 성, 이름, 부서, 역할들, 데이터 범위)
 USERS = [
-    ('kim', '김', '구매', 'BUY', ['구매'], 'DEPT'),
-    ('lee', '이', '팀장', 'BUY', ['구매'], 'DEPT'),
-    ('park', '박', '영업', 'SALES', ['영업'], 'OWN'),
-    ('han', '한', '창고', 'LOGI', ['창고'], 'ALL'),
-    ('choi', '최', '재무', 'FIN', ['재무', '기준정보'], 'ALL'),
+    ('kim', '김', '구매', 'BUY', ['구매', '직원'], 'DEPT'),
+    ('lee', '이', '팀장', 'BUY', ['구매', '직원'], 'DEPT'),
+    ('park', '박', '영업', 'SALES', ['영업', '직원'], 'OWN'),
+    ('han', '한', '창고', 'LOGI', ['창고', '조립', '직원'], 'ALL'),
+    ('choi', '최', '재무', 'FIN', ['재무', '기준정보', '회계', '직원'], 'ALL'),
+    ('seo', '서', '인사', 'HR', ['인사', '급여', '직원'], 'ALL'),        # 2권 5장
+    ('ceo', '오', '대표', 'HQ', ['마감 풀기'], 'ALL'),
 ]
 CODES = {
     'UNIT': [('EA', '개'), ('BOX', '상자'), ('PK', '묶음')],
@@ -55,10 +59,11 @@ class Command(BaseCommand):
                 CommonCode.objects.get_or_create(group=grp, code=c, defaults={'name': n, 'sort': i})
         for name, perms in ROLES.items():
             g, _ = Group.objects.get_or_create(name=name)
-            g.permissions.set([Permission.objects.get(content_type__app_label=p.split('.')[0],
+            g.permissions.add(*[Permission.objects.get(content_type__app_label=p.split('.')[0],
                                                       codename=p.split('.')[1]) for p in perms])
         depts = {c: Department.objects.get_or_create(code=c, defaults={'name': n})[0]
-                 for c, n in [('BUY', '구매팀'), ('SALES', '영업팀'), ('LOGI', '물류팀'), ('FIN', '재무팀')]}
+                 for c, n in [('BUY', '구매팀'), ('SALES', '영업팀'), ('LOGI', '물류팀'), ('FIN', '재무팀'),
+                              ('HR', '인사팀'), ('HQ', '본사')]}
         if not User.objects.filter(username='admin').exists():
             User.objects.create_superuser('admin', password=password)
         for un, last, first, d, roles, scope in USERS:
@@ -67,8 +72,8 @@ class Command(BaseCommand):
             if created:
                 u.set_password(password)
                 u.save()
-            u.groups.set(Group.objects.filter(name__in=roles))
-            DataScope.objects.update_or_create(user=u, defaults={'scope': scope})
+            u.groups.add(*Group.objects.filter(name__in=roles))         # 빠진 역할만 더한다. 화면에서 바꾼 권한은 지우지 않는다
+            DataScope.objects.get_or_create(user=u, defaults={'scope': scope})
         Warehouse.objects.get_or_create(code='W1', defaults={'name': '본사 창고'})
         cats = {c: ItemCategory.objects.get_or_create(code=c, defaults={'name': n})[0]
                 for c, n in [('PEN', '필기구'), ('PAPER', '종이류'), ('OFFICE', '사무기기')]}
@@ -79,5 +84,13 @@ class Command(BaseCommand):
         for code, name, t in [('V001', '가나문구', 'BUY'), ('V002', '바다제지', 'BUY'),
                               ('C001', '다라상회', 'SELL'), ('C002', '마루오피스', 'SELL'), ('C003', '사슴상사', 'BOTH')]:
             Partner.objects.get_or_create(code=code, defaults=dict(name=name, type=t))
+        self.book2(depts)
         if kw.get('verbosity', 1):
             self.stdout.write(self.style.SUCCESS('예제 데이터를 넣었습니다.'))
+
+    def book2(self, depts):
+        """2권: 부서 트리, 직원. 이미 있으면 건드리지 않는다."""
+        for code, d in depts.items():
+            if d.parent_id is None and code != 'HQ':
+                d.parent = depts['HQ']
+                d.save(update_fields=['parent'])

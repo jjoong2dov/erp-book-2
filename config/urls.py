@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.contrib.auth import views as auth
 from django.urls import path
 
+from accounts import views as dep
 from approval import views as av
 from common import audit_views as adv
 from common import views as cv
@@ -67,4 +68,9 @@ urlpatterns = [
     path('close/', fv.close_list, name='close_list'),
     path('payments/new/', fv.payment_new, name='payment_new'),
     path('payments/<int:pk>/', fv.payment_detail, name='payment_detail'),
+
+    # ---- 2권 ----
+    path('depts/', dep.dept_tree, name='dept_tree'),                                       # 4장
+    path('depts/new/', dep.dept_edit, name='dept_new'),
+    path('depts/<int:pk>/', dep.dept_edit, name='dept_edit'),
 ]

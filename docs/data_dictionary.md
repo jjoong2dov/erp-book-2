@@ -28,6 +28,7 @@
 
 제약:
 
+- `ck_dept_not_own_parent` CHECK ((NOT ((parent_id = id) AND (parent_id IS NOT NULL))))
 - `accounts_department_parent_id_1cf3cf29_fk_accounts_` FOREIGN KEY (parent_id) REFERENCES accounts_department(id) DEFERRABLE INITIALLY DEFERRED
 - `accounts_department_code_key` UNIQUE (code)
 
@@ -601,12 +602,15 @@
 | created_by_id | bigint | 예 |  |
 | partner_id | bigint | 아니오 |  |
 | updated_by_id | bigint | 예 |  |
+| dept_id | bigint | 예 |  |
+| dept_name | character varying(100) | 아니오 |  |
 
 제약:
 
 - `ck_po_status` CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'SUBMITTED'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'CLOSED'::character varying, 'CANCELED'::character varying])::text[])))
 - `ck_po_total` CHECK ((total >= 0))
 - `purchase_purchaseord_created_by_id_ffca6d75_fk_accounts_` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `purchase_purchaseord_dept_id_e8e29c24_fk_accounts_` FOREIGN KEY (dept_id) REFERENCES accounts_department(id) DEFERRABLE INITIALLY DEFERRED
 - `purchase_purchaseord_partner_id_483b0587_fk_masters_p` FOREIGN KEY (partner_id) REFERENCES masters_partner(id) DEFERRABLE INITIALLY DEFERRED
 - `purchase_purchaseord_updated_by_id_04896fe8_fk_accounts_` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 - `purchase_purchaseorder_doc_no_key` UNIQUE (doc_no)
@@ -615,6 +619,7 @@
 
 - `ix_po_status_date` btree (status, order_date)
 - `purchase_purchaseorder_created_by_id_ffca6d75` btree (created_by_id)
+- `purchase_purchaseorder_dept_id_e8e29c24` btree (dept_id)
 - `purchase_purchaseorder_doc_no_c53191bd_like` btree (doc_no varchar_pattern_ops)
 - `purchase_purchaseorder_partner_id_483b0587` btree (partner_id)
 - `purchase_purchaseorder_updated_by_id_04896fe8` btree (updated_by_id)
@@ -728,12 +733,15 @@
 | created_by_id | bigint | 예 |  |
 | partner_id | bigint | 아니오 |  |
 | updated_by_id | bigint | 예 |  |
+| dept_id | bigint | 예 |  |
+| dept_name | character varying(100) | 아니오 |  |
 
 제약:
 
 - `ck_so_status` CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'CONFIRMED'::character varying, 'CLOSED'::character varying, 'CANCELED'::character varying])::text[])))
 - `ck_so_total` CHECK ((total >= 0))
 - `sales_salesorder_created_by_id_0700fb7b_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `sales_salesorder_dept_id_d26c3d67_fk_accounts_department_id` FOREIGN KEY (dept_id) REFERENCES accounts_department(id) DEFERRABLE INITIALLY DEFERRED
 - `sales_salesorder_partner_id_30547abb_fk_masters_partner_id` FOREIGN KEY (partner_id) REFERENCES masters_partner(id) DEFERRABLE INITIALLY DEFERRED
 - `sales_salesorder_updated_by_id_563d1b41_fk_accounts_user_id` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 - `sales_salesorder_doc_no_key` UNIQUE (doc_no)
@@ -742,6 +750,7 @@
 
 - `ix_so_status_date` btree (status, order_date)
 - `sales_salesorder_created_by_id_0700fb7b` btree (created_by_id)
+- `sales_salesorder_dept_id_d26c3d67` btree (dept_id)
 - `sales_salesorder_doc_no_de00e2cf_like` btree (doc_no varchar_pattern_ops)
 - `sales_salesorder_partner_id_30547abb` btree (partner_id)
 - `sales_salesorder_updated_by_id_563d1b41` btree (updated_by_id)

@@ -1,11 +1,11 @@
 from django.db import models
 from django.db.models import F, Q
 
-from common.models import Stamped
+from common.models import DeptStamped, Stamped
 from masters.models import Item, Partner, Warehouse
 
 
-class SalesOrder(Stamped):
+class SalesOrder(Stamped, DeptStamped):
     DRAFT, CONFIRMED, CLOSED, CANCELED = 'DRAFT', 'CONFIRMED', 'CLOSED', 'CANCELED'
     STATUSES = [(DRAFT, '작성'), (CONFIRMED, '확정'), (CLOSED, '마감'), (CANCELED, '취소')]
     doc_no = models.CharField(max_length=20, unique=True)

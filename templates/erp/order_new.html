@@ -2,6 +2,7 @@
 {% block content %}
 <h4>{{ title }}</h4>
 <form method="post">{% csrf_token %}
+{% for e in head.non_field_errors %}<div class="alert alert-danger">{{ e }}</div>{% endfor %}
 <div class="row mb-3">{% for f in head %}<div class="col-md-3"><label class="form-label">{{ f.label }}</label>{{ f|add_class }}
 {% for e in f.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}</div>{% endfor %}</div>
 {{ lines.management_form }}

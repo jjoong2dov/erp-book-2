@@ -28,5 +28,11 @@ class ErpUserAdmin(UserAdmin):
             self.message_user(request, msg)
 
 
-admin.site.register(Department)
+@admin.register(Department)
+class DepartmentAdmin(admin.ModelAdmin):
+    """위 부서는 여기서 바꾸지 않는다. 순환 검사를 거치는 부서 화면(/depts/)에서 바꾼다(2권 4장)."""
+    list_display = ('code', 'name', 'parent', 'is_active')
+    readonly_fields = ('parent',)
+
+
 admin.site.register(DataScope)

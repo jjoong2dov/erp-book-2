@@ -27,3 +27,13 @@ def won(v):
         return f'{int(v):,}'
     except (TypeError, ValueError):
         return v
+
+
+KO = {'WAITING': '대기', 'APPROVED': '승인', 'REJECTED': '반려', 'SUBMIT': '올림', 'APPROVE': '승인', 'REJECT': '반려',
+      'RECALL': '회수', 'REPLACE': '결재자 변경'}
+
+
+@register.filter
+def ko(v):
+    """DB 에 적는 코드(WAITING 등)를 사람이 읽는 말로."""
+    return KO.get(v, v)
