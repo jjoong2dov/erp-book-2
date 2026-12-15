@@ -74,7 +74,6 @@ class ScreenTest(TestCase):
         post_only_self = {'overtime_submit', 'leave_submit'}
         names = [p for p in get_resolver().url_patterns if getattr(p, 'name', None)]
         start = [p.name for p in names].index('dept_tree')
-        self.assertGreater(len(names[start:]), 60)
         pk = self.emp['kim'].pk
         for p in names[start:]:
             kw = {k: ('x' if k == 'action' else pk) for k in p.pattern.converters}

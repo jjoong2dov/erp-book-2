@@ -146,6 +146,19 @@ def open_books(start_date, cash, user, capital=0, payable=None, withheld=None):
     return e
 
 
+def stock_by_account():
+    """재고 잔액을 재고 계정별로(18장): [(계정, 이름, 금액)]. 재고가 없는 계정도 0 으로 들어 있다."""
+    from inventory.models import StockBalance
+    from .rules import STOCK_ACC
+    sums = dict(StockBalance.objects.values_list('item__stock_type').annotate(a=Sum('amount')).order_by())
+    return [(acc, name, sums.get(t, 0)) for t, (acc, _, _, name) in STOCK_ACC.items()]
+
+
+def book_start():
+    s = BookSetup.objects.first()
+    return s.start_date if s else None
+
+
 def _payroll_opening(start_date, payable, withheld):
     """17장: 전환 전에 확정한 급여가 있으면, 아직 안 준 급여·안 낸 보험료와 세금을 사람이 확인해 넣게 한다.
     보험료·세금을 냈는지는 이 ERP 에 기록이 없어 자동으로 알 수 없다."""
@@ -159,16 +172,3 @@ def _payroll_opening(start_date, payable, withheld):
     if payable < unpaid:
         raise BusinessError(f'미지급금 {payable:,}원이 아직 안 준 급여 {unpaid:,}원보다 적습니다.')
     return payable, withheld
-
-
-def stock_by_account():
-    """재고 잔액을 재고 계정별로(18장): [(계정, 이름, 금액)]. 재고가 없는 계정도 0 으로 들어 있다."""
-    from inventory.models import StockBalance
-    from .rules import STOCK_ACC
-    sums = dict(StockBalance.objects.values_list('item__stock_type').annotate(a=Sum('amount')).order_by())
-    return [(acc, name, sums.get(t, 0)) for t, (acc, _, _, name) in STOCK_ACC.items()]
-
-
-def book_start():
-    s = BookSetup.objects.first()
-    return s.start_date if s else None

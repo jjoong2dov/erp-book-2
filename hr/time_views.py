@@ -31,9 +31,10 @@ def _hours(m):
     return f'{m / 60:.1f}' if m else ''
 
 
-def _staff(yyyymm):
-    from payroll.services import employees_in
-    return employees_in(yyyymm)
+def _staff(ym):
+    """그달에 하루라도 재직한 사람."""
+    first = dt.date(int(ym[:4]), int(ym[4:]), 1)
+    return Employee.objects.filter(hire_date__lt=lv.add_months(first, 1)).exclude(retire_date__lt=first).order_by('emp_no')
 
 
 @guarded('hr.view_dailyattendance')

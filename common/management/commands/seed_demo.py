@@ -116,12 +116,12 @@ class Command(BaseCommand):
                 d.head = users[HEADS[code]]
                 d.parent = None if code == 'HQ' else depts['HQ']
                 d.save(update_fields=['head', 'parent'])
-        if not ApprovalRule.objects.exists():
-            for kind in ('PR', 'EX'):
-                add_rule(kind, 0, 500_000, '50만 원 미만: 부서장', [('TEAM_HEAD', None)])
-                add_rule(kind, 500_000, None, '50만 원 이상: 부서장과 대표', [('TEAM_HEAD', None), ('USER', users['ceo'])])
-            for kind, name in (('OT', '초과 근무'), ('LV', '휴가')):
-                add_rule(kind, 0, None, f'{name}: 부서장', [('TEAM_HEAD', None)])
+        have = set(ApprovalRule.objects.values_list('kind', flat=True))
+        for kind in {'PR', 'EX'} - have:
+            add_rule(kind, 0, 500_000, '50만 원 미만: 부서장', [('TEAM_HEAD', None)])
+            add_rule(kind, 500_000, None, '50만 원 이상: 부서장과 대표', [('TEAM_HEAD', None), ('USER', users['ceo'])])
+        for kind in {'OT', 'LV'} - have:                # 초과 근무(14장), 휴가(15장)
+            add_rule(kind, 0, None, '부서장', [('TEAM_HEAD', None)])
         sch, _ = WorkSchedule.objects.get_or_create(code='NORMAL', defaults=dict(
             name='통상 근무', start_time=dt.time(9), end_time=dt.time(18), break_minutes=60))
         if not Employee.objects.exists():
