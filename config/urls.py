@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.contrib.auth import views as auth
 from django.urls import path
 
+from accounting import views as bv
 from accounts import views as dep
 from approval import rule_views as rv
 from approval import views as av
@@ -108,4 +109,10 @@ urlpatterns = [
     path('transfers/new/', mvv.transfer_new, name='transfer_new'),
     path('allocations/<int:pk>/undo/', ev.alloc_undo, name='alloc_undo'),                  # 10장
     path('payments/<int:pk>/refund/', ev.payment_refund, name='payment_refund'),
+    path('books/open/', bv.books_open, name='books_open'),                                 # 11~13장
+    path('books/journal/', bv.journal_list, name='journal_list'),
+    path('books/journal/new/', bv.journal_new, name='journal_new'),
+    path('books/journal/<int:pk>/', bv.journal_detail, name='journal_detail'),
+    path('books/journal/<int:pk>/post/', bv.journal_post, name='journal_post'),
+    path('books/journal/<int:pk>/reverse/', bv.journal_reverse, name='journal_reverse'),
 ]

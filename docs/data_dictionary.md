@@ -1371,6 +1371,105 @@
 - `finance_tradevoucher_updated_by_id_f41e497e` btree (updated_by_id)
 - `ix_voucher_partner` btree (partner_id, kind, voucher_date)
 
+## 회계
+
+### accounting_account
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| code | character varying(10) | 아니오 |  |
+| name | character varying(50) | 아니오 |  |
+| type | character varying(6) | 아니오 |  |
+| is_active | boolean | 아니오 | true |
+
+제약:
+
+- `ck_account_type` CHECK (((type)::text = ANY ((ARRAY['ASSET'::character varying, 'LIAB'::character varying, 'EQUITY'::character varying, 'REV'::character varying, 'EXP'::character varying])::text[])))
+- `accounting_account_code_key` UNIQUE (code)
+
+인덱스:
+
+- `accounting_account_code_3531831c_like` btree (code varchar_pattern_ops)
+
+### accounting_booksetup
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | smallint | 아니오 |  |
+| start_date | date | 아니오 |  |
+| opening_id | bigint | 아니오 |  |
+
+제약:
+
+- `accounting_booksetup_id_check` CHECK ((id >= 0))
+- `ck_book_setup_single` CHECK ((id = 1))
+- `accounting_booksetup_opening_id_8a2bcfd6_fk_accountin` FOREIGN KEY (opening_id) REFERENCES accounting_journalentry(id) DEFERRABLE INITIALLY DEFERRED
+- `accounting_booksetup_opening_id_key` UNIQUE (opening_id)
+
+### accounting_journalentry
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| created_at | timestamp with time zone | 아니오 |  |
+| updated_at | timestamp with time zone | 아니오 |  |
+| doc_no | character varying(20) | 아니오 |  |
+| entry_date | date | 아니오 |  |
+| status | character varying(6) | 아니오 | 'DRAFT'::character varying |
+| source_type | character varying(12) | 아니오 | 'MANUAL'::character varying |
+| source_id | bigint | 예 |  |
+| memo | character varying(200) | 아니오 |  |
+| created_by_id | bigint | 예 |  |
+| reverses_id | bigint | 예 |  |
+| updated_by_id | bigint | 예 |  |
+
+제약:
+
+- `ck_je_status` CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'POSTED'::character varying])::text[])))
+- `accounting_journalen_created_by_id_60f500e8_fk_accounts_` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `accounting_journalen_reverses_id_5974c67c_fk_accountin` FOREIGN KEY (reverses_id) REFERENCES accounting_journalentry(id) DEFERRABLE INITIALLY DEFERRED
+- `accounting_journalen_updated_by_id_5ae3e802_fk_accounts_` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `tr_je_balanced` TRIGGER DEFERRABLE INITIALLY DEFERRED
+- `accounting_journalentry_doc_no_key` UNIQUE (doc_no)
+- `accounting_journalentry_reverses_id_key` UNIQUE (reverses_id)
+
+인덱스:
+
+- `accounting_journalentry_created_by_id_60f500e8` btree (created_by_id)
+- `accounting_journalentry_doc_no_9efaca43_like` btree (doc_no varchar_pattern_ops)
+- `accounting_journalentry_updated_by_id_5ae3e802` btree (updated_by_id)
+- `ix_je_date` btree (entry_date)
+- `uq_je_one_opening` btree (source_type) WHERE ((reverses_id IS NULL) AND ((source_type)::text = 'OPENING'::text))
+- `uq_je_source` btree (source_type, source_id) WHERE ((reverses_id IS NULL) AND (source_id IS NOT NULL))
+
+### accounting_journalline
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| debit | bigint | 아니오 |  |
+| credit | bigint | 아니오 |  |
+| memo | character varying(100) | 아니오 |  |
+| account_id | bigint | 아니오 |  |
+| entry_id | bigint | 아니오 |  |
+| partner_id | bigint | 예 |  |
+
+제약:
+
+- `ck_jl_one_side` CHECK ((((debit > 0) AND (credit = 0)) OR ((debit = 0) AND (credit > 0))))
+- `accounting_journalli_account_id_2355bfed_fk_accountin` FOREIGN KEY (account_id) REFERENCES accounting_account(id) DEFERRABLE INITIALLY DEFERRED
+- `accounting_journalli_entry_id_a1a8fdef_fk_accountin` FOREIGN KEY (entry_id) REFERENCES accounting_journalentry(id) DEFERRABLE INITIALLY DEFERRED
+- `accounting_journalli_partner_id_f353b8a7_fk_masters_p` FOREIGN KEY (partner_id) REFERENCES masters_partner(id) DEFERRABLE INITIALLY DEFERRED
+- `tr_jl_balanced` TRIGGER DEFERRABLE INITIALLY DEFERRED
+
+인덱스:
+
+- `accounting_journalline_account_id_2355bfed` btree (account_id)
+- `accounting_journalline_entry_id_a1a8fdef` btree (entry_id)
+- `accounting_journalline_partner_id_f353b8a7` btree (partner_id)
+- `ix_jl_account` btree (account_id, entry_id)
+
 ## 인사·근태
 
 ### hr_deptassignment

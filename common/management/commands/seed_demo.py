@@ -28,6 +28,8 @@ ROLES = {
     '직원': ['purchase.view_purchaserequest', 'purchase.add_purchaserequest', 'finance.view_expense',
              'finance.add_expense'],
     '조립': ['inventory.view_stocktransfer', 'inventory.add_stocktransfer'],
+    '회계': ['accounting.view_journalentry', 'accounting.add_journalentry', 'accounting.change_journalentry',
+             'accounting.add_booksetup'],
     '인사': ['accounts.view_department', 'accounts.change_department', 'hr.view_employee', 'hr.add_employee',
              'hr.change_employee', 'hr.view_holiday', 'hr.add_holiday', 'approval.view_approvalrule',
              'approval.add_approvalrule', 'approval.change_approvalrule', 'approval.change_approvalline'],

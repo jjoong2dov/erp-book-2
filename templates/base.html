@@ -62,6 +62,13 @@
     {% if perms.finance.add_payment %}<li><a class="dropdown-item" href="{% url 'payment_new' %}">수금·지급 입력</a></li>{% endif %}
     {% if perms.finance.add_periodclose %}<li><a class="dropdown-item" href="{% url 'close_list' %}">월 마감</a></li>{% endif %}</ul></li>
    {% endif %}
+   {% if perms.accounting.view_journalentry %}
+   <li class="nav-item dropdown"><a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">회계</a>
+    <ul class="dropdown-menu">
+    <li><a class="dropdown-item" href="{% url 'journal_list' %}">분개 전표</a></li>
+    {% if perms.accounting.add_booksetup %}<li><a class="dropdown-item" href="{% url 'books_open' %}">회계 시작</a></li>{% endif %}
+    </ul></li>
+   {% endif %}
   </ul>
   {% if perms.common.view_auditlog %}<a class="nav-link text-light me-3" href="{% url 'audit_list' %}">감사 기록</a>{% endif %}
   <span class="navbar-text me-3">{{ user.last_name }}{{ user.first_name|default:user.username }}</span>
