@@ -9,6 +9,7 @@ INSERT INTO accounting_journalline (entry_id, account_id, debit, credit, memo)
 SELECT e.id, a.id, v.d, v.c, '' FROM accounting_journalentry e
 CROSS JOIN LATERAL (VALUES ('108', 1100, 0), ('401', 0, 1000), ('255', 0, 100)) v(code, d, c)
 JOIN accounting_account a ON a.code = v.code WHERE e.source_type = 'PERF';
+SET CONSTRAINTS ALL IMMEDIATE;      -- 미뤄 둔 외래키 검사를 끝내야 ALTER TABLE 을 할 수 있다
 ALTER TABLE accounting_journalentry ENABLE TRIGGER USER;
 ALTER TABLE accounting_journalline ENABLE TRIGGER USER;
 COMMIT;
