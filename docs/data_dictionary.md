@@ -1187,6 +1187,8 @@
 - `approval_approvaldoc_request_id_e4eaba63` btree (request_id)
 - `approval_approvaldoc_updated_by_id_8284f6e6` btree (updated_by_id)
 - `uq_one_open_approval_per_ex` btree (expense_id) WHERE ((status)::text = 'IN_PROGRESS'::text)
+- `uq_one_open_approval_per_lv` btree (leave_id) WHERE ((status)::text = 'IN_PROGRESS'::text)
+- `uq_one_open_approval_per_ot` btree (overtime_id) WHERE ((status)::text = 'IN_PROGRESS'::text)
 - `uq_one_open_approval_per_po` btree (order_id) WHERE ((status)::text = 'IN_PROGRESS'::text)
 - `uq_one_open_approval_per_pr` btree (request_id) WHERE ((status)::text = 'IN_PROGRESS'::text)
 
