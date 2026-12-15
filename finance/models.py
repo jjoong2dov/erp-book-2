@@ -112,6 +112,7 @@ class Expense(Stamped, DeptStamped):
     amount = models.BigIntegerField()
     status = models.CharField(max_length=10, choices=STATUSES, default=DRAFT, db_default=DRAFT)
     payment = models.OneToOneField(Payment, on_delete=models.PROTECT, null=True, blank=True, related_name='expense')
+    account_code = models.CharField(max_length=10, default='830', db_default='830')   # 12장: 비용 계정(소모품비 등)
 
     class Meta:
         constraints = [

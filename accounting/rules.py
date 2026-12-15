@@ -1,0 +1,103 @@
+"""2권 12장: 업무 문서가 확정될 때 분개를 만든다(분개 규칙 표 = 부록 B).
+
+- 회계 전환일(BookSetup) 전 날짜의 거래나, 아직 전환하지 않았으면 아무것도 하지 않는다.
+- 원천 문서 하나에 분개 한 장(source_type, source_id 유일 제약 uq_je_source).
+- 거래처 채권·채무는 외상매출금(108)·외상매입금(251) 한 계정에서 더하고 뺀다. 미리 받은 돈은 108 이 대변으로
+  남는 모습이 되고, 재무상태표를 만들 때 선수금으로 나눠 보인다(13장). 배분·배분 취소는 분개가 없다.
+- 창고 이동은 같은 '상품' 계정 안에서 움직이므로 분개가 없다.
+- 재고 금액은 원장(StockLedger)에 실제로 적힌 금액을 쓴다 → 13장에서 재고 계정과 원장이 1원까지 맞는다.
+"""
+from django.db.models import Sum
+
+from inventory.models import StockLedger
+
+from .services import book_start, create_entry
+
+
+def _on(day):
+    start = book_start()
+    return start is not None and day >= start
+
+
+def _ledger(source_type, line_ids):
+    return StockLedger.objects.filter(source_type=source_type, source_line_id__in=list(line_ids)) \
+        .aggregate(a=Sum('amount'))['a'] or 0
+
+
+def _post(source_type, source_id, day, lines, user, memo, plug='451'):
+    """0원 줄은 빼고, 차대가 안 맞는 만큼(원 단위 차이)은 plug 계정으로 맞춘다."""
+    lines = [l for l in lines if l[1] or l[2]]
+    diff = sum(l[1] for l in lines) - sum(l[2] for l in lines)
+    if diff > 0:
+        lines.append((plug, 0, diff, None, '원가 차이'))
+    elif diff < 0:
+        lines.append((plug, -diff, 0, None, '원가 차이'))
+    if not lines:
+        return None
+    return create_entry(day, lines, user, source_type=source_type, source_id=source_id, memo=memo)
+
+
+def on_receipt(r, v, user):
+    if not _on(r.received_date):
+        return None
+    inv = _ledger(StockLedger.RECEIPT, r.lines.values_list('pk', flat=True))
+    return _post('RECEIPT', r.pk, r.received_date, [
+        ('146', inv, 0, None, '상품 입고'),
+        ('135', v.vat, 0, None, '매입 부가세'),
+        ('251', 0, v.total, v.partner, '외상 매입'),
+    ], user, f'입고 {r.doc_no}')
+
+
+def on_shipment(s, v, user):
+    if not _on(s.shipped_date):
+        return None
+    cost = -_ledger(StockLedger.SHIP, s.lines.values_list('pk', flat=True))
+    return _post('SHIPMENT', s.pk, s.shipped_date, [
+        ('108', v.total, 0, v.partner, '외상 매출'),
+        ('401', 0, v.supply_amount, None, '상품 매출'),
+        ('255', 0, v.vat, None, '매출 부가세'),
+        ('451', cost, 0, None, '매출 원가'),
+        ('146', 0, cost, None, '상품 출고'),
+    ], user, f'출고 {s.doc_no}')
+
+
+def on_return(d, v, user):
+    if not _on(d.return_date):
+        return None
+    ids = d.lines.values_list('pk', flat=True)
+    if d.kind == 'SALES':        # v.total 은 음수
+        back = _ledger(StockLedger.SALES_RET, ids)
+        lines = [('401', -v.supply_amount, 0, None, '매출 반품'), ('255', -v.vat, 0, None, '매출 부가세 취소'),
+                 ('108', 0, -v.total, v.partner, '외상 매출 감소'),
+                 ('146', back, 0, None, '반품 재입고'), ('451', 0, back, None, '매출 원가 취소')]
+    else:
+        out = -_ledger(StockLedger.PURCH_RET, ids)
+        lines = [('251', -v.total, 0, v.partner, '외상 매입 감소'), ('135', 0, -v.vat, None, '매입 부가세 취소'),
+                 ('146', 0, out, None, '반품 출고')]
+    return _post('RETURN', d.pk, d.return_date, lines, user, f'반품 {d.doc_no}')
+
+
+def on_adjust(a, user):
+    if not _on(a.adjust_date):
+        return None
+    amt = sum(l.amount for l in a.lines.all())
+    if amt > 0:
+        lines = [('146', amt, 0, None, '재고 늘어남'), ('907', 0, amt, None, a.reason_code)]
+    else:
+        lines = [('959', -amt, 0, None, a.reason_code), ('146', 0, -amt, None, '재고 줄어듦')]
+    return _post('ADJUST', a.pk, a.adjust_date, lines, user, f'재고 조정 {a.doc_no}')
+
+
+def on_payment(p, user, expense_account=None):
+    if not _on(p.paid_date):
+        return None
+    if p.purpose == 'EXPENSE':
+        lines = [(expense_account or '830', p.amount, 0, None, p.memo[:100]), ('103', 0, p.amount, None, '지출')]
+    elif p.purpose == 'REFUND':
+        lines = ([('108', p.amount, 0, p.partner, '선수금 환급'), ('103', 0, p.amount, None, '')] if p.kind == 'OUT'
+                 else [('103', p.amount, 0, None, ''), ('251', 0, p.amount, p.partner, '선급금 회수')])
+    elif p.kind == 'IN':
+        lines = [('103', p.amount, 0, None, '수금'), ('108', 0, p.amount, p.partner, '외상 매출 회수')]
+    else:
+        lines = [('251', p.amount, 0, p.partner, '외상 매입 지급'), ('103', 0, p.amount, None, '지급')]
+    return _post('PAYMENT', p.pk, p.paid_date, lines, user, f'결제 {p.doc_no}', plug='103')

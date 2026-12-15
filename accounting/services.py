@@ -118,14 +118,15 @@ def open_books(start_date, cash, user, capital=0):
     for p in Partner.objects.order_by('code'):
         b = partner_balance(p)
         r, pay = b['receivable'], b['payable']
+        # 12장과 같게 108·251 한 계정에서 부호로(미리 받은 돈은 108 대변). 선수금·선급금으로 나눠 보이는 건 13장
         if r > 0:
             lines.append(('108', r, 0, p, '기초 외상매출금'))
         elif r < 0:
-            lines.append(('259', 0, -r, p, '기초 선수금'))
+            lines.append(('108', 0, -r, p, '기초 선수금'))
         if pay > 0:
             lines.append(('251', 0, pay, p, '기초 외상매입금'))
         elif pay < 0:
-            lines.append(('131', -pay, 0, p, '기초 선급금'))
+            lines.append(('251', -pay, 0, p, '기초 선급금'))
     stock = StockBalance.objects.aggregate(a=Sum('amount'))['a'] or 0
     if stock:
         lines.append(('146', stock, 0, None, '기초 상품'))

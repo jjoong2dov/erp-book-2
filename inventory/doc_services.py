@@ -97,8 +97,10 @@ def confirm_return(doc_id, user):
     d.save(update_fields=['status', 'total', 'updated_by', 'updated_at'])
     audit(user, 'CONFIRM', d, after={'doc_no': d.doc_no, 'total': total})
     from finance.services import make_voucher
-    make_voucher('SALES' if d.kind == 'SALES' else 'PURCHASE', d.partner, d.return_date,
-                 'RETURN', d.pk, -total, user)
+    v = make_voucher('SALES' if d.kind == 'SALES' else 'PURCHASE', d.partner, d.return_date,
+                     'RETURN', d.pk, -total, user)
+    from accounting.rules import on_return   # 2권 12장
+    on_return(d, v, user)
     return d
 
 
@@ -132,6 +134,8 @@ def _adjust(warehouse, day, reason_code, lines, user, memo, check_count=False):
             line.unit_cost, line.amount = cost, -amount
         line.save(update_fields=['unit_cost', 'amount'])
     audit(user, 'ADJUST', a, after={'doc_no': a.doc_no, 'reason': reason_code})
+    from accounting.rules import on_adjust   # 2권 12장(실사 확정도 여기를 지난다)
+    on_adjust(a, user)
     return a
 
 
