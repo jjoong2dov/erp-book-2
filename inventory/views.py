@@ -1,6 +1,6 @@
 from django.shortcuts import get_object_or_404, render
 
-from common.web import guarded
+from common.web import guarded, wh_scoped
 from masters.models import Item
 
 from .models import StockBalance, StockLedger
@@ -8,7 +8,7 @@ from .models import StockBalance, StockLedger
 
 @guarded('inventory.view_stockbalance')
 def stock_list(request):
-    rows = StockBalance.objects.select_related('item', 'warehouse').order_by('item__code')
+    rows = wh_scoped(StockBalance.objects.select_related('item', 'warehouse'), request.user).order_by('item__code', 'warehouse__code')
     if request.GET.get('xlsx'):
         from urllib.parse import quote
         from common.excel import xlsx_response
