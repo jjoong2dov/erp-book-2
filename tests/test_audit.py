@@ -2,6 +2,7 @@ from django.core.management import call_command
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
 
+from common.services import audit
 from common.management.commands.check_audit import missing
 from common.models import AuditLog
 from purchase.models import Receipt
@@ -30,3 +31,5 @@ class AuditTest(FlowMixin, TestCase):
                                      received_date=rc.received_date, status='CONFIRMED',
                                      created_by=rc.created_by, updated_by=rc.updated_by)
         self.assertEqual(missing(), [('purchase_receipt', rc2.pk, 'GR-TEST')])
+        audit(rc.created_by, 'CREATE', rc2)                      # 만든 기록만으로는 부족하다. 확정한 기록이 있어야 한다
+        self.assertEqual(len(missing()), 1)

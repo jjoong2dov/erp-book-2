@@ -38,7 +38,7 @@
     {% if perms.inventory.view_assemblyorder %}<li><a class="dropdown-item" href="{% url 'assembly_list' %}">조립</a></li>{% endif %}
     {% if perms.inventory.view_bom %}<li><a class="dropdown-item" href="{% url 'bom_list' %}">자재 명세서(BOM)</a></li>{% endif %}
     {% if perms.inventory.view_stockcount %}<li><a class="dropdown-item" href="{% url 'count_list' %}">재고 실사</a></li>{% endif %}
-    </ul></li>
+    {% if perms.inventory.add_stockopening and perms.finance.add_partneropeningbalance %}<li><a class="dropdown-item" href="{% url 'opening_upload' %}">기초잔액 올리기</a></li>{% endif %}</ul></li>
    {% endif %}
    <li class="nav-item"><a class="nav-link" href="{% url 'approval_inbox' %}">결재함</a></li>
    <li class="nav-item dropdown"><a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">신청</a>

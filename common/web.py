@@ -54,4 +54,4 @@ def wh_scoped(qs, user, field='warehouse'):
     if scope_of(user) == 'ALL':
         return qs
     ids = list(user.warehouse_access.values_list('warehouse_id', flat=True))
-    return qs.filter(**{f'{field}_id__in': ids}) if ids else qs
+    return qs.filter(**{f'{field}_id__in' if field else 'id__in': ids}) if ids else qs

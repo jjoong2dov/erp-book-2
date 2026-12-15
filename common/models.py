@@ -78,3 +78,24 @@ class AuditLog(models.Model):
     class Meta:
         indexes = [models.Index(fields=['table', 'row_id'], name='ix_audit_row'),
                    models.Index(fields=['at'], name='ix_audit_at')]
+
+
+class UploadBatch(models.Model):
+    """2권 19장: 엑셀 업로드 한 번. 파일에서 읽은 줄을 그대로 보관하고, 사람이 미리 보기를 확인한 뒤 확정한다."""
+    PREVIEW, CONFIRMED = 'PREVIEW', 'CONFIRMED'
+    file_name = models.CharField(max_length=200)
+    sha256 = models.CharField(max_length=64)
+    as_of = models.DateField()
+    rows = models.JSONField()
+    status = models.CharField(max_length=10, choices=[(PREVIEW, '미리 보기'), (CONFIRMED, '확정')], default=PREVIEW,
+                              db_default=PREVIEW)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            # 같은 파일은 한 번만 확정된다(미리 보기는 몇 번이든)
+            models.UniqueConstraint(fields=['sha256'], condition=models.Q(status='CONFIRMED'), name='uq_upload_confirmed'),
+            models.CheckConstraint(condition=models.Q(status__in=['PREVIEW', 'CONFIRMED']), name='ck_upload_status'),
+        ]

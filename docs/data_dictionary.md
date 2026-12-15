@@ -204,6 +204,30 @@
 
 - `common_requestkey_key_b9ac9cd0_like` btree (key varchar_pattern_ops)
 
+### common_uploadbatch
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| file_name | character varying(200) | 아니오 |  |
+| sha256 | character varying(64) | 아니오 |  |
+| as_of | date | 아니오 |  |
+| rows | jsonb | 아니오 |  |
+| status | character varying(10) | 아니오 | 'PREVIEW'::character varying |
+| created_at | timestamp with time zone | 아니오 |  |
+| confirmed_at | timestamp with time zone | 예 |  |
+| created_by_id | bigint | 아니오 |  |
+
+제약:
+
+- `ck_upload_status` CHECK (((status)::text = ANY ((ARRAY['PREVIEW'::character varying, 'CONFIRMED'::character varying])::text[])))
+- `common_uploadbatch_created_by_id_bb6e22d9_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+
+인덱스:
+
+- `common_uploadbatch_created_by_id_bb6e22d9` btree (created_by_id)
+- `uq_upload_confirmed` btree (sha256) WHERE ((status)::text = 'CONFIRMED'::text)
+
 ## 기준 정보
 
 ### masters_item
