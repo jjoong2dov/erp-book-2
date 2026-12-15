@@ -30,7 +30,7 @@ def tree_rows():
 def dept_tree(request):
     edit = request.user.has_perm('accounts.change_department')
     rows = [['　' * depth + ('└ ' if depth else '') + d.name, d.code,
-             d.head.get_full_name() or d.head.username if d.head else '(없음)', d.members.filter(is_active=True).count(),
+             str(d.head) if d.head else '(없음)', d.members.filter(is_active=True).count(),
              d.is_active, ('고치기', reverse('dept_edit', args=[d.pk])) if edit else ''] for depth, d in tree_rows()]
     return show_list(request, '부서', ['부서', '코드', '부서장', '사람', '사용', ''], rows,
                      new=('새 부서', reverse('dept_new')) if edit else None,

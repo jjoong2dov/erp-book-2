@@ -5,7 +5,7 @@
 {% if note %}<p class="text-muted small">{{ note }}</p>{% endif %}
 {% if facts %}<table class="table table-sm w-auto"><tbody>{% for k, c in facts %}<tr><th>{{ k }}</th>{% include 'erp/v2_cell.html' %}</tr>{% endfor %}</tbody></table>{% endif %}
 {% for t, heads, rows in tables %}<h6 class="mt-3">{{ t }}</h6>
-<table class="table table-sm"><thead><tr>{% for h in heads %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>
+<table class="table table-sm"><thead><tr>{% for h in heads %}<th{% if h.num %} class="num"{% endif %}>{{ h.text }}</th>{% endfor %}</tr></thead><tbody>
 {% for r in rows %}<tr>{% for c in r %}{% include 'erp/v2_cell.html' %}{% endfor %}</tr>{% empty %}<tr><td colspan="{{ heads|length }}">없습니다.</td></tr>{% endfor %}</tbody></table>{% endfor %}
 {% for a in actions %}<form method="post" action="{{ a.url }}" class="d-flex flex-wrap gap-2 align-items-center mb-2">{% csrf_token %}
 {% for name, label, kind, value in a.fields %}<label class="small">{{ label }}</label><input type="{{ kind }}" name="{{ name }}" value="{{ value }}" class="form-control form-control-sm w-auto" aria-label="{{ label }}">{% endfor %}

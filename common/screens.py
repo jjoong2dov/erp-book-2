@@ -31,8 +31,9 @@ def month_of(request, name='m'):
 
 def show_list(request, title, headers, rows, new=None, month=None, note='', links=()):
     """rows: 칸 값의 목록. 숫자는 쉼표를 찍어 오른쪽에, (글자, 주소) 는 링크로 보인다. new·links: (이름, 주소)"""
+    rows = [[_cell(c) for c in r] for r in rows]
     return render(request, 'erp/v2_list.html', dict(
-        title=title, headers=headers, rows=[[_cell(c) for c in r] for r in rows], new=new, note=note, links=links,
+        title=title, headers=_heads(headers, rows), rows=rows, new=new, note=note, links=links,
         month=f'{month[:4]}-{month[4:]}' if month else ''))
 
 
@@ -41,7 +42,13 @@ def show_doc(request, title, badge='', facts=(), tables=(), actions=(), note='',
     actions: [dict(label, url, fields=[(이름, 설명, 종류, 처음 값)], style)] — 모두 POST 로 보낸다."""
     return render(request, 'erp/v2_doc.html', dict(
         title=title, badge=badge, month=f'{month[:4]}-{month[4:]}' if month else '', facts=[(k, _cell(v)) for k, v in facts], note=note, actions=actions,
-        tables=[(t, h, [[_cell(c) for c in r] for r in rows]) for t, h, rows in tables]))
+        tables=[(t, _heads(h, cells), cells) for t, h, rows in tables
+                for cells in [[[_cell(c) for c in r] for r in rows]]]))
+
+
+def _heads(names, rows):
+    """칸 제목도 값과 같은 쪽에 붙인다: 숫자가 들어 있는 칸이면 오른쪽."""
+    return [dict(text=n, num=any(len(r) > i and r[i].get('num') for r in rows)) for i, n in enumerate(names)]
 
 
 def _cell(v):

@@ -27,6 +27,10 @@ class User(AbstractUser):
     position_code = models.CharField(max_length=30, blank=True)  # 공통 코드 POSITION
     retired_at = models.DateField(null=True, blank=True)
 
+    def __str__(self):
+        """화면에는 아이디 대신 '김구매'처럼 성+이름으로(이름이 없으면 아이디)."""
+        return f'{self.last_name}{self.first_name}' or self.username
+
 
 class DataScope(models.Model):
     """데이터 범위: 이 사용자가 남의 문서를 어디까지 볼 수 있나."""

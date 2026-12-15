@@ -38,7 +38,7 @@ ROLES = {
     '급여': ['payroll.view_payrollrun', 'payroll.add_payrollrun', 'payroll.change_payrollrun', 'payroll.view_employeepay',
              'payroll.add_employeepay', 'payroll.add_payprofile', 'payroll.view_payadjustment',
              'payroll.add_payadjustment', 'payroll.view_payrule', 'payroll.add_payrule'],
-    '마감 풀기': ['finance.add_periodclose', 'finance.delete_periodclose'],
+    '마감 풀기': ['finance.view_tradevoucher', 'finance.add_periodclose', 'finance.delete_periodclose'],
 }
 # (아이디, 성, 이름, 부서, 역할들, 데이터 범위)
 USERS = [

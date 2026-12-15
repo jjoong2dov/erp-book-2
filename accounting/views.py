@@ -18,6 +18,10 @@ from .models import Account, JournalEntry
 LIMIT = '이 표에는 감가상각·대손·미지급 비용 같은 결산 조정이 없습니다. 신고·결산 자료는 회계 담당자나 세무 대리인이 확인해야 합니다.'
 
 
+SOURCES = {'MANUAL': '직접 쓴 전표', 'OPENING': '기초잔액', 'RECEIPT': '입고', 'SHIPMENT': '출고', 'RETURN': '반품', 'ADJUST': '재고 조정',
+           'PAYMENT': '수금·지급', 'ASSEMBLY': '조립', 'PAYROLL': '급여 확정', 'PAYOUT': '급여 지급'}
+
+
 def _range(ym):
     first = dt.date(int(ym[:4]), int(ym[4:]), 1)
     return first, (first + dt.timedelta(32)).replace(day=1) - dt.timedelta(1)
@@ -47,7 +51,7 @@ def journal_detail(request, pk):
         elif not reversal and not e.reverses_id:
             acts = [dict(label='역분개', url=reverse('journal_reverse', args=[pk]), style='outline-danger',
                          fields=[('day', '역분개 일자', 'date', today())])]
-    facts = [('일자', str(e.entry_date)), ('내용', e.memo), ('원천', f'{e.source_type} {e.source_id or ""}')]
+    facts = [('일자', str(e.entry_date)), ('내용', e.memo), ('어디서 왔나', SOURCES.get(e.source_type, e.source_type))]
     if e.reverses:
         facts.append(('역분개한 원래 전표', (e.reverses.doc_no, reverse('journal_detail', args=[e.reverses_id]))))
     if reversal:
