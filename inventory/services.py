@@ -2,6 +2,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.utils import timezone
 
+from common.money import won
 from common.services import BusinessError
 
 from .models import StockBalance, StockLedger
@@ -37,7 +38,7 @@ def stock_in(balance, qty, unit_cost, source_type, source_line_id, user, moved_a
         raise BusinessError('입고 수량은 0보다 커야 합니다.')
     unit_cost = Decimal(unit_cost)
     if amount is None:
-        amount = int((unit_cost * qty).quantize(Decimal('1'), ROUND_HALF_UP))
+        amount = won(unit_cost * qty)
     balance.qty += qty
     balance.amount += amount
     balance.avg_cost = (Decimal(balance.amount) / balance.qty).quantize(FOUR, ROUND_HALF_UP)
@@ -64,7 +65,7 @@ def stock_out(balance, qty, source_type, source_line_id, user, moved_at=None, un
     if qty == balance.qty:
         amount = balance.amount
     else:
-        amount = int((unit_cost * qty).quantize(Decimal('1'), ROUND_HALF_UP))
+        amount = won(unit_cost * qty)
     amount = min(amount, balance.amount)  # 금액이 음수로 가지 않게
     balance.qty -= qty
     balance.amount -= amount
