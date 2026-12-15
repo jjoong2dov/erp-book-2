@@ -1,4 +1,6 @@
 """2권 5장 화면: 직원·발령·휴직·퇴사·휴일 달력."""
+import datetime as dt
+
 from django import forms
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect
@@ -58,12 +60,17 @@ def employee_detail(request, pk):
         facts=[('입사일', str(e.hire_date)), ('퇴사일', str(e.retire_date or '')), ('근무 형태', e.schedule.name),
                ('계정', e.user.username if e.user else '(없음)'),
                *([('발령·휴직', ('입력하기', url('employee_move')))] if acts else [])],
-        tables=[('소속 이력', ['부서', '시작', '끝(이 날은 포함 안 함)'],
-                 [[a.department.name, str(a.period.lower), str(a.period.upper or '')]
+        tables=[('소속 이력', ['부서', '시작', '마지막 날'],
+                 [[a.department.name, str(a.period.lower), _last(a.period)]
                   for a in e.assignments.select_related('department').order_by('period')]),
-                ('휴직', ['사유', '시작', '끝(이 날은 포함 안 함)'],
-                 [[a.reason, str(a.period.lower), str(a.period.upper or '')] for a in e.absences.order_by('period')])],
+                ('휴직', ['사유', '시작', '마지막 날'],
+                 [[a.reason, str(a.period.lower), _last(a.period)] for a in e.absences.order_by('period')])],
         actions=acts)
+
+
+def _last(period):
+    """[시작, 끝 다음 날) 로 저장한 기간을 사람이 읽는 마지막 날로."""
+    return str(period.upper - dt.timedelta(1)) if period.upper else ''
 
 
 class MoveForm(forms.Form):

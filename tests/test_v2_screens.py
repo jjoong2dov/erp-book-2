@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from accounting.models import JournalEntry
 from accounts.models import Department, User
+from approval import services as ap
 from approval.models import ApprovalDoc, ApprovalRule
 from finance import services as fs
 from finance.models import Expense, Payment, PaymentAllocation, PeriodClose
@@ -269,6 +270,31 @@ class ScreenTest(TestCase):
         self.post('journal_reverse', e.pk, ok='역분개를 만들었습니다', day='2026-04-01')
         opening = JournalEntry.objects.get(source_type='OPENING')
         self.post('journal_reverse', opening.pk, bad='원래 문서에서', day='2026-04-01')
+
+    def test_posting_needs_change_permission(self):
+        from django.contrib.auth.models import Permission
+        from accounting.models import Account
+        writer = User.objects.create_user('writer', password=PW)
+        writer.user_permissions.add(*Permission.objects.filter(codename__in=['add_journalentry', 'view_journalentry']))
+        self.client.force_login(writer)
+        acct = lambda c: Account.objects.get(code=c).pk
+        two = self.lines(dict(account=acct('831'), debit=5_000), dict(account=acct('103'), credit=5_000), extra=6)
+        self.post('journal_new', bad='확정할 권한이 없습니다', day='2026-03-31', memo='x', post='on', **two)
+        self.post('journal_new', ok='저장했습니다', day='2026-03-31', memo='x', **two)
+
+    def test_attach_only_while_in_progress(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        po = ps.create_order(self.v1, dt.date(2026, 3, 2), [(self.item, 10, 500)], self.u['kim'])
+        doc = ap.submit(po.pk, [self.u['lee']], self.u['kim'])
+        doc.ccs.create(user=self.u['park'])
+        send = lambda: self.client.post(reverse('attach_upload', args=[doc.pk]), {'file': SimpleUploadedFile('a.txt', b'a')})
+        self.go('park')                                                  # 참조자는 보기만
+        self.assertContains(self.client.get(reverse('approval_inbox')), '참조된 결재')
+        self.assertNotContains(self.client.get(reverse('approval_detail', args=[doc.pk])), 'name="file"')
+        self.assertEqual(send().status_code, 403)
+        self.go('lee')
+        self.post('approval_act', doc.pk, 'approve', ok='승인했습니다')
+        self.assertEqual(send().status_code, 403)                        # 끝난 결재에는 더하지 않는다
 
     def test_reopen_needs_permission(self):
         self.go('choi')

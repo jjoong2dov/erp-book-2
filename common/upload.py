@@ -16,6 +16,7 @@ from openpyxl import load_workbook
 
 from .models import UploadBatch
 from .services import BusinessError, audit
+from .web import wh_scoped
 
 HEADERS = ['구분', '코드', '창고', '수량', '단가', '금액']
 KINDS = {'재고': 'STOCK', '미수금': 'RECV', '미지급금': 'PAY'}
@@ -77,13 +78,13 @@ def _number(text, name, places, errors):
         return None
 
 
-def validate(rows):
-    """줄마다 해석한 값과 문제 목록을 붙여 돌려준다. DB 는 바꾸지 않는다."""
+def validate(rows, user):
+    """줄마다 해석한 값과 문제 목록을 붙여 돌려준다. DB 는 바꾸지 않는다. 맡은 창고가 정해진 사람은 그 창고만."""
     from finance.models import PartnerOpeningBalance
     from inventory.models import StockLedger, StockOpening
     from masters.models import Item, Partner, Warehouse
     items = {i.code: i for i in Item.objects.all()}
-    whs = {w.code: w for w in Warehouse.objects.all()}
+    whs = {w.code: w for w in wh_scoped(Warehouse.objects.all(), user, '')}
     partners = {p.code: p for p in Partner.objects.all()}
     traded = set(StockLedger.objects.values_list('item_id', 'warehouse_id').distinct()) | set(
         StockOpening.objects.values_list('item_id', 'warehouse_id'))
@@ -102,7 +103,7 @@ def validate(rows):
             if item is None:
                 e.append(f'없는 품목 코드입니다({code or "빈칸"})')
             if w is None or not w.is_active:
-                e.append(f'없거나 쓰지 않는 창고입니다({wh or "빈칸"})')
+                e.append(f'없거나 쓰지 않거나 맡지 않은 창고입니다({wh or "빈칸"})')
             qty, cost = _number(qty_t, '수량', 0, e), _number(cost_t, '단가', 4, e)
             if qty and cost and qty * cost > MAX_WON:
                 e.append('수량 × 단가가 너무 큽니다. 수량과 단가를 확인하세요')
@@ -167,7 +168,7 @@ def confirm_upload(batch_id, user):
             from accounting.services import book_start
             if book_start() is not None:
                 raise BusinessError('회계 전환(기초잔액 전표)을 한 뒤에는 올릴 수 없습니다. 재고 조정과 분개로 고치세요.')
-            checked = validate(b.rows)
+            checked = validate(b.rows, user)
             bad = [c for c in checked if c['errors']]
             if bad:
                 raise BusinessError(f'문제가 있는 줄이 {len(bad)}개 있어 확정하지 않았습니다(첫 줄: {bad[0]["no"]}번째 줄).')

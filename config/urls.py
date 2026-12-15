@@ -139,6 +139,7 @@ urlpatterns = [
     path('leaves/new/', tv.leave_new, name='leave_new'),
     path('leaves/balance/', tv.leave_balance, name='leave_balance'),
     path('leaves/grant/', tv.leave_grant, name='leave_grant'),
+    path('leaves/judge/', tv.leave_judge, name='leave_judge'),
     path('leaves/<int:pk>/', tv.leave_detail, name='leave_detail'),
     path('leaves/<int:pk>/submit/', tv.leave_submit, name='leave_submit'),
     path('leaves/<int:pk>/cancel/', tv.leave_cancel, name='leave_cancel'),

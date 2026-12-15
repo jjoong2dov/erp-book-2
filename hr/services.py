@@ -12,14 +12,14 @@ ONE = dt.timedelta(days=1)
 
 
 @transaction.atomic
-def hire(emp_no, name, dept, hire_date, schedule, by, user=None, position_code=''):
+def hire(emp_no, name, dept, hire_date, schedule, by, user=None, position_code='', today=None):
     e = Employee.objects.create(emp_no=emp_no, name=name, user=user, position_code=position_code,
                                 schedule=schedule, hire_date=hire_date, created_by=by, updated_by=by)
     DeptAssignment.objects.create(employee=e, department=dept, period=DateRange(hire_date, None),
                                   created_by=by, updated_by=by)
     audit(by, 'HIRE', e, after={'emp_no': emp_no, 'dept': dept.code, 'hire_date': hire_date.isoformat()})
     if user is not None:
-        _sync_user(e, hire_date)
+        _sync_user(e, today or dt.date.today())       # 다음 달 입사면 계정 부서는 그날 바뀐다(apply_hr_dates)
     return e
 
 
@@ -82,6 +82,16 @@ def sync_departments(today, by=None):
     return n
 
 
+def apply_dates(today, by=None):
+    """매일 새벽 한 번(manage.py apply_hr_dates): 오늘 시작하는 발령과, 어제까지 일한 사람의 계정 막기."""
+    from accounts.services import retire
+    moved, blocked = sync_departments(today, by), []
+    for e in Employee.objects.filter(retire_date__lt=today, user__is_active=True).select_related('user'):
+        retire(e.user, e.retire_date, by)
+        blocked.append(e)
+    return moved, blocked
+
+
 @transaction.atomic
 def add_absence(emp, start, end, reason, by):
     """휴직 [start, end] (end 포함)."""
@@ -97,8 +107,9 @@ def add_absence(emp, start, end, reason, by):
 
 
 @transaction.atomic
-def retire_employee(emp, last_day, by):
-    """퇴사: 마지막 근무일을 적고 소속 기간을 닫는다. 계정이 있으면 1권 퇴사 처리(계정 막기)도 함께."""
+def retire_employee(emp, last_day, by, today=None):
+    """퇴사: 마지막 근무일을 적고 소속 기간을 닫는다. 계정이 있으면 1권 퇴사 처리(계정 막기)도 함께.
+    마지막 근무일이 아직 안 왔으면 계정은 그대로 두고, 그다음 날 apply_hr_dates 가 막는다."""
     from accounts.services import retire
     e = _lock(emp)
     if e.retire_date:
@@ -115,7 +126,7 @@ def retire_employee(emp, last_day, by):
     e.save(update_fields=['retire_date'])
     audit(by, 'EMP_RETIRE', e, after={'retire_date': last_day.isoformat()})
     stuck = []
-    if e.user_id and e.user.is_active:
+    if e.user_id and e.user.is_active and last_day <= (today or dt.date.today()):
         stuck = retire(e.user, last_day, by)
     return stuck
 

@@ -53,6 +53,7 @@ class Migration(migrations.Migration):
             name='Payslip',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('hours', models.JSONField(default=list)),
                 ('issued_at', models.DateTimeField(auto_now_add=True)),
                 ('first_viewed_at', models.DateTimeField(blank=True, null=True)),
             ],

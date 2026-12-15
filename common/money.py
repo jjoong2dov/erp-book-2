@@ -24,8 +24,8 @@ def split(total, weights):
     먼저 각자 몫을 버림으로 정하고, 모자란 원은 나머지가 큰 순서(같으면 앞 줄 먼저)로 1원씩 준다."""
     weights = [Decimal(w) for w in weights]
     s = sum(weights)
-    if s == 0:
-        raise ValueError('비율 합이 0 입니다.')
+    if s <= 0 or min(weights) < 0:
+        raise ValueError('비율은 0 이상이고 합이 0보다 커야 합니다.')
     sign = -1 if total < 0 else 1
     t = abs(int(total))
     raw = [Decimal(t) * w / s for w in weights]

@@ -158,9 +158,11 @@ class Payout(models.Model):
 
 
 class Payslip(models.Model):
-    """임금명세서 교부 기록. 내용은 확정된 급여 줄에서 그때그때 만든다(확정 뒤에는 바뀌지 않으므로)."""
+    """임금명세서 교부 기록. 금액은 확정된 급여 줄에서 그때그때 만들고(확정 뒤에는 바뀌지 않으므로),
+    나중에 바뀔 수 있는 근로 시간만 확정할 때 적어 둔다."""
     run = models.ForeignKey(PayrollRun, on_delete=models.PROTECT, related_name='payslips')
     employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name='payslips')
+    hours = models.JSONField(default=list)                 # [['연장', 2.0], …]
     issued_at = models.DateTimeField(auto_now_add=True)
     first_viewed_at = models.DateTimeField(null=True, blank=True)
 

@@ -5,6 +5,17 @@ from django.conf import settings
 from django.db import migrations, models
 
 
+PUNCH_SQL = r"""
+CREATE FUNCTION hr_punch_immutable() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION '출퇴근 원기록은 고치거나 지울 수 없습니다. 사유와 함께 새로 넣으세요.' USING ERRCODE = '23514';
+END $$ LANGUAGE plpgsql;
+CREATE TRIGGER tr_punch_immutable BEFORE UPDATE OR DELETE ON hr_punch
+  FOR EACH ROW EXECUTE FUNCTION hr_punch_immutable();
+"""
+PUNCH_REVERSE = "DROP TRIGGER tr_punch_immutable ON hr_punch; DROP FUNCTION hr_punch_immutable();"
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -71,4 +82,5 @@ class Migration(migrations.Migration):
                 'constraints': [models.CheckConstraint(condition=models.Q(('kind__in', ['IN', 'OUT'])), name='ck_punch_kind'), models.CheckConstraint(condition=models.Q(('source', 'DEVICE'), models.Q(('source', 'MANUAL'), models.Q(('reason', ''), _negated=True)), _connector='OR'), name='ck_punch_manual_reason')],
             },
         ),
+        migrations.RunSQL(PUNCH_SQL, PUNCH_REVERSE),      # 손으로 더한 줄: 원기록은 추가만 된다
     ]

@@ -7,8 +7,9 @@ from django.db.models import Sum
 from django.test import TestCase
 
 from accounting import services as acc
-from accounting.models import JournalEntry, JournalLine
+from accounting.models import BookSetup, JournalEntry, JournalLine
 from approval import services as ap
+from common.services import BusinessError
 from finance import services as fs
 from finance.models import TradeVoucher
 from inventory import doc_services as ds
@@ -92,3 +93,20 @@ class AutoJournalTest(TestCase):
         with self.assertRaises(IntegrityError), transaction.atomic():
             acc.create_entry(day(2), [('103', 1, 0, None, ''), ('108', 0, 1, f['seller'], '')], f['u1'],
                              source_type='PAYMENT', source_id=p.pk)
+
+    def test_found_and_lost_are_not_netted(self):
+        f = self.f
+        ds.adjust(f['wh'], day(3), 'COUNT', [(f['pen'], -2, None), (f['note'], 1, 900)], f['u1'])
+        e = JournalEntry.objects.get(source_type='ADJUST')
+        self.assertEqual(sorted((l.account.code, l.debit, l.credit) for l in e.lines.all() if l.account.code != '146'),
+                         [('907', 0, 900), ('959', 900, 0)])
+
+    def test_open_books_refuses_stock_moves_after_start(self):
+        BookSetup.objects.all().delete()
+        ds.adjust(self.f['wh'], START, 'BROKEN', [(self.f['pen'], -1, None)], self.f['u1'])
+        with self.assertRaisesMessage(BusinessError, '전환일 이후'):
+            acc.open_books(START, 1_000_000, self.f['u1'])
+
+    def test_no_entry_before_start(self):
+        with self.assertRaisesMessage(BusinessError, '장부 시작일'):
+            acc.create_entry(dt.date(2027, 3, 31), [('831', 100, 0, None, ''), ('103', 0, 100, None, '')], self.f['u1'])

@@ -37,9 +37,10 @@ def opening_upload(request):
 @both
 def opening_preview(request, pk):
     b = get_object_or_404(UploadBatch, pk=pk)
-    checked = up.validate(b.rows) if b.status == 'PREVIEW' else []
+    live = b.status == 'PREVIEW'
+    checked = up.validate(b.rows, request.user) if live else [dict(r, errors=[]) for r in b.rows]      # 확정 뒤에는 읽은 그대로
     return render(request, 'erp/upload_preview.html',
-                  dict(b=b, checked=checked, s=up.summary(checked), headers=up.HEADERS))
+                  dict(b=b, checked=checked, s=up.summary(checked) if live else None, headers=up.HEADERS))
 
 
 @require_POST

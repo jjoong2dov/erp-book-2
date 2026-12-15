@@ -242,13 +242,18 @@ class RuleForm(forms.Form):
     key = forms.CharField(max_length=30, label='이름(목록과 똑같이, 부록 D)')
     value = forms.DecimalField(max_digits=14, decimal_places=6, min_value=0, label='값(요율 4.75%는 0.0475)')
     start = DateField('적용 시작일')
+    end = DateField('적용 마지막 날(정해졌을 때만)', required=False)
     source = forms.CharField(max_length=200, label='근거(법 조문·고시·통지)')
 
 
 @guarded('payroll.add_payrule')
 def payrule_new(request):
     def do(c):
-        r = ps.set_rule(c['key'], c['value'], c['start'], c['source'], dt.date.today())
-        audit(request.user, 'RULE_SET', r, after={'key': c['key'], 'value': str(c['value']), 'start': str(c['start'])})
+        if c['end'] and c['end'] < c['start']:
+            raise BusinessError('마지막 날이 시작일보다 앞입니다.')
+        r = ps.set_rule(c['key'], c['value'], c['start'], c['source'], dt.date.today(),
+                        end=c['end'] + dt.timedelta(1) if c['end'] else None)
+        audit(request.user, 'RULE_SET', r, after={'key': c['key'], 'value': str(c['value']), 'start': str(c['start']),
+                                              'end': str(c['end'] or '')})
         return 'payrule_list'
     return form_page(request, RuleForm(request.POST or None), '요율·규칙 새 값', do)

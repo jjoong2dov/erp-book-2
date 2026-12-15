@@ -14,8 +14,8 @@
 {% if doc.status == 'IN_PROGRESS' and doc.drafter == user %}<form method="post" action="{% url 'approval_act' doc.pk 'recall' %}">{% csrf_token %}<button class="btn btn-outline-secondary btn-sm">회수</button></form>{% endif %}
 <h6 class="mt-3">첨부</h6>
 <ul>{% for a in doc.attachments.all %}<li><a href="{% url 'attach_download' a.pk %}">{{ a.original_name }}</a> ({{ a.size|filesizeformat }}, {{ a.uploader.username }})</li>{% empty %}<li>없습니다.</li>{% endfor %}</ul>
-<form method="post" enctype="multipart/form-data" action="{% url 'attach_upload' doc.pk %}" class="d-flex gap-2 mb-3">{% csrf_token %}
-<input type="file" class="form-control form-control-sm w-auto" name="file"><button class="btn btn-sm btn-outline-primary">첨부</button></form>
+{% if can_attach %}<form method="post" enctype="multipart/form-data" action="{% url 'attach_upload' doc.pk %}" class="d-flex gap-2 mb-3">{% csrf_token %}
+<input type="file" class="form-control form-control-sm w-auto" name="file"><button class="btn btn-sm btn-outline-primary">첨부</button></form>{% endif %}
 <h6 class="mt-3">이력</h6>
 <ul>{% for h in history %}<li>{{ h.at|date:'Y-m-d H:i' }} {{ h.actor }} {{ h.action|ko }} {{ h.comment }}</li>{% endfor %}</ul>
 {% endblock %}

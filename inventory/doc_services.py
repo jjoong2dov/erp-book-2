@@ -45,6 +45,26 @@ def create_purchase_return(partner, warehouse, day, lines, reason, user):
     return d
 
 
+def _return_vat(d, lines, src, key):
+    """돌려줄 부가세(2권 12장). 반품마다 10%를 새로 버림 계산하면, 나눠서 전부 반품했을 때 1원씩 남는다.
+    원래 전표의 세액을 '지금까지 돌아온 금액의 몫'으로 나눠, 다 돌아오면 세액도 정확히 0이 되게 한다."""
+    from finance.models import TradeVoucher
+    head, line_key, source = (('shipment_id', 'shipment_line', 'SHIPMENT') if d.kind == 'SALES'
+                              else ('receipt_id', 'receipt_line', 'RECEIPT'))
+    from .models import ReturnLine
+    now = {}
+    for l in lines:
+        h = getattr(src[getattr(l, key)], head)
+        now[h] = now.get(h, 0) + l.qty * l.price
+    vat = 0
+    for h, amount in now.items():
+        v0 = TradeVoucher.objects.get(source_type=source, source_id=h)
+        past = sum(x.qty * x.price for x in ReturnLine.objects.filter(
+            **{f'{line_key}__{head}': h}, doc__status='CONFIRMED').exclude(doc=d))
+        vat += v0.vat * (past + amount) // v0.supply_amount - v0.vat * past // v0.supply_amount
+    return vat
+
+
 @transaction.atomic
 def confirm_return(doc_id, user):
     from purchase.models import ReceiptLine
@@ -98,7 +118,7 @@ def confirm_return(doc_id, user):
     audit(user, 'CONFIRM', d, after={'doc_no': d.doc_no, 'total': total})
     from finance.services import make_voucher
     v = make_voucher('SALES' if d.kind == 'SALES' else 'PURCHASE', d.partner, d.return_date,
-                     'RETURN', d.pk, -total, user)
+                     'RETURN', d.pk, -total, user, vat=-_return_vat(d, lines, src, key))
     from accounting.rules import on_return   # 2권 12장
     on_return(d, v, user)
     return d

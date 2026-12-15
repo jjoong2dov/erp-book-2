@@ -55,6 +55,16 @@ class ApprovalRuleTest(TestCase):
     def test_head_drafting_skips_self(self):
         self.assertEqual(self.approvers(ap.submit_auto('PO', self.po(1000, by='lee').pk, self.u['lee'])), ['oh'])
 
+    def test_stopped_rules_do_not_fall_back(self):
+        ApprovalRule.objects.filter(kind='PO').update(is_active=False)
+        self.assertTrue(ap.has_rules('PO'))                              # 결재자를 마음대로 고르는 예전 방식으로 돌아가지 않는다
+        with self.assertRaisesMessage(BusinessError, '규칙이 0개'):
+            ap.submit_auto('PO', self.po(100).pk, self.u['kim'])
+
+    def test_rule_name_stays_in_history(self):
+        doc = ap.submit_auto('PO', self.po(100).pk, self.u['kim'], comment='급합니다')
+        self.assertEqual(doc.history.first().comment, '[50만 원 미만 팀장 전결] 급합니다')
+
     def test_overlapping_rule_rejected(self):
         with self.assertRaisesMessage(BusinessError, '겹칩니다'):
             ap.add_rule('PO', 400_000, 600_000, '겹치는 규칙', [('TEAM_HEAD', None)])

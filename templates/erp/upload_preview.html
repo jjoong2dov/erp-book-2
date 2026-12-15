@@ -5,8 +5,8 @@
 <p>{{ s.rows }}줄 중 문제 {{ s.bad }}줄 · 문제없는 줄 합계: 재고 {{ s.stock|won }}원, 미수금 {{ s.recv|won }}원, 미지급금 {{ s.pay|won }}원</p>
 {% if s.bad %}<p class="text-danger">문제가 있는 줄을 엑셀에서 고친 뒤 다시 올리세요. 아직 아무것도 들어가지 않았습니다.</p>
 {% else %}<form method="post" action="{% url 'opening_confirm' b.pk %}" class="mb-3">{% csrf_token %}<button class="btn btn-sm btn-danger">{{ s.rows }}줄 모두 확정</button></form>{% endif %}
+{% else %}<p>{{ b.confirmed_at|date:'Y-m-d H:i' }} 에 {{ b.rows|length }}줄을 확정했습니다. 아래는 그때 읽은 줄입니다.</p>{% endif %}
 <table class="table table-sm"><thead><tr><th>줄</th>{% for h in headers %}<th>{{ h }}</th>{% endfor %}<th>확인</th></tr></thead><tbody>
 {% for c in checked %}<tr{% if c.errors %} class="table-danger"{% endif %}><td>{{ c.no }}</td>{% for v in c.cells %}<td>{{ v }}</td>{% endfor %}<td>{% if c.errors %}{{ c.errors|join:" / " }}{% else %}{{ c.name }}{% endif %}</td></tr>{% endfor %}
 </tbody></table>
-{% else %}<p>{{ b.confirmed_at|date:'Y-m-d H:i' }} 에 {{ b.rows|length }}줄을 확정했습니다.</p>{% endif %}
 {% endblock %}

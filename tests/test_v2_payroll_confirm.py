@@ -110,6 +110,27 @@ class PayrollConfirmTest(TestCase):
         with self.assertRaisesMessage(BusinessError, '이어지지 않습니다'):
             dd.load_tax_table([(0, 100, [0]), (200, 300, [1])], dt.date(2028, 1, 1), '시험용')
 
+    def test_small_tax_not_collected(self):
+        prof = dd.PayProfile.objects.get(employee=self.e)
+        prof.family, prof.children = 2, 1                                   # 20,000 - 10,000 = 10,000
+        self.assertEqual(dd.income_tax(2_500_000, prof, PAY)[0], 10_000)
+        dd.load_tax_table([(0, None, [990, 1_000])], dt.date(2027, 5, 1), '시험용')
+        prof.children = 0
+        self.assertEqual(dd.income_tax(1, prof, dt.date(2027, 5, 2))[0], 1_000)
+        prof.family = 1
+        self.assertEqual(dd.income_tax(1, prof, dt.date(2027, 5, 2))[0], 0)      # 천 원 미만은 걷지 않는다
+
+    def test_tax_table_without_columns_rejected(self):
+        with self.assertRaisesMessage(BusinessError, '가족 수 칸'):
+            dd.load_tax_table([(0, None, [])], dt.date(2027, 6, 1), '시험용')
+
+    def test_confirm_needs_attendance_closed(self):
+        fs.close_period('202703', self.boss, kind='ATTEND')
+        run = ps.run_payroll('202703', PAY, self.boss)
+        fs.reopen_period('202703', self.boss, 'ATTEND', '출퇴근 누락')
+        with self.assertRaisesMessage(BusinessError, '근태 마감이 풀려'):
+            cf.confirm_payroll(run.pk, self.boss)
+
     def test_confirm_journal_payout_and_close(self):
         acc.open_books(dt.date(2027, 3, 1), 10_000_000, self.boss)
         fs.close_period('202703', self.boss)

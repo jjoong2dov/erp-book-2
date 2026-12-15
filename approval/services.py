@@ -125,7 +125,8 @@ def inbox(user):
 # ---- 2권 7장: 결재선 규칙 ----
 
 def has_rules(kind_code):
-    return ApprovalRule.objects.filter(kind=kind_code, is_active=True).exists()
+    """규칙을 쓰는 종류인가. 중지한 규칙만 남았어도 True → 결재선을 고르게 하지 않고 '맞는 규칙 0개'로 멈춘다."""
+    return ApprovalRule.objects.filter(kind=kind_code).exists()
 
 
 def rule_for(kind_code, amount):
@@ -178,7 +179,7 @@ def submit_auto(kind_code, target_id, user, cc=(), comment=''):
     나중에 규칙이나 부서장이 바뀌어도 이미 올린 문서의 결재선은 그대로다."""
     k = kind_of(kind_code)
     rule, approvers = resolve_line(kind_code, k.get(target_id), user)
-    doc = submit_doc(kind_code, target_id, approvers, user, comment or rule.name)
+    doc = submit_doc(kind_code, target_id, approvers, user, f'[{rule.name}] {comment}'.strip())
     for u in cc:
         ApprovalCC.objects.get_or_create(doc=doc, user=u)
     return doc

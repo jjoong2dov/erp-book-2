@@ -6,6 +6,7 @@ from django.db import transaction
 from django.db.models import Sum
 from django.shortcuts import get_object_or_404, redirect, render
 
+from common.screens import post_day
 from common.web import guarded
 from masters.models import Partner
 
@@ -63,11 +64,12 @@ def payment_new(request):
 def payment_detail(request, pk):
     p = get_object_or_404(Payment, pk=pk)
     if request.method == 'POST':
+        day = post_day(request)      # 맞춘 날. 3월에 받은 돈을 4월 전표에 맞추면 4월의 일이다(2권 10장)
         with transaction.atomic():   # 여러 전표에 나눠 맞출 때 하나라도 틀리면 모두 되돌린다
             for v in _open_vouchers(p):
                 a = int(request.POST.get(f'amt_{v.pk}') or 0)
                 if a > 0:
-                    fs.allocate(p.pk, v.pk, a, request.user)
+                    fs.allocate(p.pk, v.pk, a, request.user, day=day)
         messages.success(request, '맞췄습니다.')
         return redirect('payment_detail', pk)
     undone = set(p.allocations.filter(amount__lt=0).values_list('reverses_id', flat=True))

@@ -108,9 +108,11 @@ def on_adjust(a, user):
     if not _on(a.adjust_date):
         return None
     lines = []
-    for t, amt in a.lines.values_list('item__stock_type').annotate(a=Sum('amount')).order_by('item__stock_type'):
-        lines += _stock([(t, amt)], '재고 조정')
-        lines.append(_side('907' if amt > 0 else '959', -amt, a.reason_code))
+    # 늘어난 줄과 줄어든 줄을 따로 더한다. 합쳐 버리면 1만 원 분실과 1만 원 발견이 서로 지워진다
+    for part in (a.lines.filter(amount__gt=0), a.lines.filter(amount__lt=0)):
+        for t, amt in part.values_list('item__stock_type').annotate(a=Sum('amount')).order_by('item__stock_type'):
+            lines += _stock([(t, amt)], '재고 조정')
+            lines.append(_side('907' if amt > 0 else '959', -amt, a.reason_code))
     return _post('ADJUST', a.pk, a.adjust_date, lines, user, f'재고 조정 {a.doc_no}')
 
 

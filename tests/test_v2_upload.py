@@ -47,11 +47,18 @@ class UploadTest(TestCase):
         return up.start_upload('기초.xlsx', xlsx(rows), DAY, self.u)
 
     def errors(self, *rows):
-        return {c['no']: ' '.join(c['errors']) for c in up.validate(self.start(rows).rows) if c['errors']}
+        return {c['no']: ' '.join(c['errors']) for c in up.validate(self.start(rows).rows, self.u) if c['errors']}
+
+    def test_only_my_warehouse(self):
+        from accounts.models import DataScope
+        from masters.models import WarehouseAccess, Warehouse
+        DataScope.objects.update_or_create(user=self.u, defaults={'scope': 'DEPT'})
+        WarehouseAccess.objects.create(user=self.u, warehouse=Warehouse.objects.create(code='W2', name='둘째 창고'))
+        self.assertIn('맡지 않은 창고', self.errors(GOOD[0])[2])
 
     def test_preview_then_confirm(self):
         b = self.start(GOOD)
-        s = up.summary(up.validate(b.rows))
+        s = up.summary(up.validate(b.rows, self.u))
         self.assertEqual(s, dict(rows=4, bad=0, stock=9_010 + 1_200_000, recv=50_000, pay=33_000))
         self.assertFalse(StockLedger.objects.exists())                       # 미리 보기는 아무것도 바꾸지 않는다
         up.confirm_upload(b.pk, self.u)
@@ -65,7 +72,7 @@ class UploadTest(TestCase):
                         ('미수', 'C001', None, None, None, 1), ('미수금', 'C001', 'W1', None, None, '십만'),
                         ('재고', 'P001', 'W1', 1, 1, None), ('재고', 'P001', 'W1', 2, 1, None))
         self.assertIn('없는 품목', e[2])
-        self.assertIn('없거나 쓰지 않는 창고', e[2])
+        self.assertIn('없거나 쓰지 않거나 맡지 않은 창고', e[2])
         self.assertIn('소수는 4자리', e[2])
         self.assertIn('앞자리 0', e[3])
         self.assertIn('수식', e[3])

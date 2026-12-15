@@ -86,3 +86,15 @@ class ReturnsTest(FlowMixin, TestCase):
         b = self.bal()
         self.assertEqual(sum(l.qty for l in led), b.qty)
         self.assertEqual(sum(l.amount for l in led), b.amount)
+
+    def test_split_returns_leave_no_vat(self):
+        from finance.models import TradeVoucher
+        from finance.services import partner_balance
+        self.buy(3, 100)
+        sl = self.shipped(3)
+        for _ in range(3):
+            ds.confirm_return(ds.create_sales_return(self.f['seller'], self.f['wh'], D, [(sl, 1)], '불량', self.f['u1']).pk,
+                              self.f['u1'])
+            sl.refresh_from_db()
+        self.assertEqual(sum(v.vat for v in TradeVoucher.objects.filter(kind='SALES')), 0)
+        self.assertEqual(partner_balance(self.f['seller'])['receivable'], 0)

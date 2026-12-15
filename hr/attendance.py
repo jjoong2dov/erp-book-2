@@ -53,6 +53,17 @@ def _minus(a, b):
     return out
 
 
+def _union(spans):
+    """겹치거나 맞닿은 구간을 하나로. 같은 시간을 두 번 승인받아도 한 번만 센다."""
+    out = []
+    for s, e in sorted(spans):
+        if out and s <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], e))
+        else:
+            out.append((s, e))
+    return out
+
+
 def _at(day, t):
     return timezone.make_aware(dt.datetime.combine(day, t))
 
@@ -64,17 +75,25 @@ def _night(day):
 
 
 def _presence(emp, day):
-    """그날 출근(IN)~퇴근(OUT) 구간. 출근은 그날 0시부터, 퇴근은 다음 날 정오까지 본다(밤샘 근무)."""
+    """그날 출근(IN)~퇴근(OUT) 구간. 밤샘 근무가 있어 퇴근은 다음 날 정오까지 찾되,
+    이미 퇴근한 뒤의 다음 날 기록이나 다음 날 출근 뒤의 기록은 그날 것이 아니다."""
     lo, hi = _at(day, dt.time(0)), _at(day + dt.timedelta(1), dt.time(12))
     ps = list(Punch.objects.filter(employee=emp, at__gte=lo, at__lt=hi).order_by('at', 'id'))
     ins = [p.at for p in ps if p.kind == 'IN' and p.at < _at(day + dt.timedelta(1), dt.time(0))]
     if not ins:
         return None, None, []
     first_in = ins[0]
-    outs = [p.at for p in ps if p.kind == 'OUT' and p.at > first_in]
-    if not outs:
+    last_out, inside, midnight = None, True, _at(day + dt.timedelta(1), dt.time(0))
+    for p in ps:
+        if p.at <= first_in:
+            continue
+        if p.at >= midnight and (p.kind == 'IN' or not inside):
+            break
+        inside = p.kind == 'IN'
+        if p.kind == 'OUT':
+            last_out = p.at
+    if last_out is None:
         return first_in, None, []          # 퇴근 기록이 없으면 인정 시간 0(사람이 MANUAL 로 보충)
-    last_out = outs[-1]
     return first_in, last_out, [(first_in, last_out)]
 
 
@@ -83,15 +102,16 @@ def compute_day(emp, day):
     """하루 근태를 다시 계산해 저장한다. 근태 마감한 달은 거부."""
     from finance.services import ensure_period_open
     ensure_period_open(day, 'ATTEND')
-    emp = Employee.objects.select_related('schedule').get(pk=emp.pk)
+    # 같은 사람의 신청 두 건이 동시에 승인돼도 한 번에 하나씩 계산한다
+    emp = Employee.objects.select_for_update(of=('self',), no_key=True).select_related('schedule').get(pk=emp.pk)
     sch = emp.schedule
     holidays = set(Holiday.objects.filter(day=day).values_list('day', flat=True))
     workday = hs.is_workday(emp, day, holidays)
     first_in, last_out, present = _presence(emp, day)
     window = [(_at(day, sch.start_time), _at(day, sch.end_time))]
     lunch = [(_at(day, dt.time(12)), _at(day, dt.time(12)) + dt.timedelta(minutes=sch.break_minutes))]
-    approved = [(o.start, o.end) for o in OvertimeRequest.objects.filter(employee=emp, work_date=day,
-                                                                         status='APPROVED')]
+    approved = _union([(o.start, o.end) for o in OvertimeRequest.objects.filter(employee=emp, work_date=day,
+                                                                                status='APPROVED')])
     regular = overtime = holiday = over8 = short = leave = 0
     worked = []
     if workday:
@@ -116,6 +136,7 @@ def compute_day(emp, day):
     return d
 
 
+@transaction.atomic
 def compute_month(emp, yyyymm):
     y, m = int(yyyymm[:4]), int(yyyymm[4:])
     d = dt.date(y, m, 1)
@@ -136,6 +157,7 @@ def month_summary(emp, yyyymm):
     return s
 
 
+@transaction.atomic
 def punch(emp, at, kind, by=None, reason=''):
     """출퇴근 기록 넣기. 손으로 넣으면 사유가 꼭 있어야 하고(DB CHECK), 감사 기록을 남긴다."""
     from finance.services import ensure_period_open
@@ -144,7 +166,32 @@ def punch(emp, at, kind, by=None, reason=''):
                              reason=reason, created_by=by)
     if by:
         audit(by, 'PUNCH', emp, after={'at': at.isoformat(), 'kind': kind, 'reason': reason})
+    _refresh(emp, timezone.localtime(at).date() - dt.timedelta(1))      # 밤샘 퇴근이면 전날 근태가 바뀐다
+    _refresh(emp, timezone.localtime(at).date())
     return p
+
+
+def _refresh(emp, day):
+    """이미 계산해 둔 날이면 다시 계산한다. 아직 계산 전이면 그냥 둔다(오지 않은 날을 결근으로 적지 않게)."""
+    from finance.models import PeriodClose
+    closed = PeriodClose.objects.filter(kind='ATTEND', yyyymm__gte=day.strftime('%Y%m')).exists()
+    if not closed and DailyAttendance.objects.filter(employee=emp, work_date=day).exists():
+        compute_day(emp, day)
+
+
+def check_before_close(yyyymm):
+    """근태 마감 직전: 재직자의 근무일이 모두 계산돼 있어야 하고, 계산된 날은 원기록에서 다시 계산한다."""
+    y, m = int(yyyymm[:4]), int(yyyymm[4:])
+    first = dt.date(y, m, 1)
+    last = (first + dt.timedelta(31)).replace(day=1) - dt.timedelta(1)
+    for emp in Employee.objects.filter(hire_date__lte=last).order_by('emp_no'):
+        have = list(DailyAttendance.objects.filter(employee=emp, work_date__range=(first, last))
+                    .values_list('work_date', flat=True))
+        missing = [d for d in hs.workdays(emp, first, last) if d not in have]
+        if missing:
+            raise BusinessError(f'{emp.name} {missing[0]} 근태가 계산되지 않았습니다. 계산한 뒤 마감하세요.')
+        for d in have:
+            compute_day(emp, d)
 
 
 # ---- 초과 근무 신청(결재 종류 OT) ----
@@ -175,11 +222,12 @@ def submit_ot(pk, user):
     return _ot_change(pk, ['DRAFT', 'REJECTED'], 'SUBMITTED', user, 'SUBMIT')
 
 
+@transaction.atomic
 def approve_ot(pk, user):
     o = _ot_change(pk, ['SUBMITTED'], 'APPROVED', user, 'APPROVE')
-    from finance.models import PeriodClose
-    if not PeriodClose.objects.filter(kind='ATTEND', yyyymm__gte=o.work_date.strftime('%Y%m')).exists():
-        compute_day(o.employee, o.work_date)        # 이미 지난 날이면 근태를 바로 다시 계산
+    from finance.services import ensure_period_open
+    ensure_period_open(o.work_date, 'ATTEND')       # 마감한 달이면 승인하지 않는다(승인만 되고 급여에서 빠지는 일이 없게)
+    _refresh(o.employee, o.work_date)               # 이미 지난 날이면 근태를 바로 다시 계산
     return o
 
 

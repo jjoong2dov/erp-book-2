@@ -76,12 +76,43 @@ class AttendanceTest(TestCase):
 
     def test_closed_month(self):
         self.day(3, 2, (9, 0), (18, 0))
+        late = at.request_overtime(self.e, dt.date(2027, 3, 2), t(3, 2, 18), t(3, 2, 20), '마감 뒤 승인', self.u)
+        doc = ap.submit_doc('OT', late.pk, [self.lead], self.u)
         fs.close_period('202703', self.admin)
+        with self.assertRaisesMessage(BusinessError, '근태가 계산되지 않았습니다'):     # 빠진 근무일이 있으면 마감하지 않는다
+            fs.close_period('202703', self.admin, kind='ATTEND')
+        at.compute_month(self.e, '202703')
         fs.close_period('202703', self.admin, kind='ATTEND')
         with self.assertRaisesMessage(BusinessError, '마감된 기간'):
             at.compute_day(self.e, dt.date(2027, 3, 2))
         with self.assertRaisesMessage(BusinessError, '마감된 기간'):
             at.punch(self.e, t(3, 3, 9), 'IN', by=self.admin, reason='보충')
+        with self.assertRaisesMessage(BusinessError, '마감된 기간'):                  # 승인만 되고 급여에서 빠지는 일이 없다
+            ap.approve(doc.pk, self.lead)
+
+    def test_overlapping_approvals_counted_once(self):
+        self.ot(3, 4, t(3, 4, 18), t(3, 4, 20))
+        self.ot(3, 4, t(3, 4, 19), t(3, 4, 21))
+        self.assertEqual(self.day(3, 4, (9, 0), (21, 0)).overtime, 180)                # 18~21시 세 시간
+
+    def test_next_morning_is_not_todays_leaving(self):
+        at.punch(self.e, t(3, 2, 9), 'IN')
+        at.punch(self.e, t(3, 2, 18), 'OUT')
+        at.punch(self.e, t(3, 3, 8), 'IN')
+        at.punch(self.e, t(3, 3, 11), 'OUT')                                           # 다음 날 오전 조퇴
+        self.assertEqual(at.compute_day(self.e, dt.date(2027, 3, 2)).last_out, t(3, 2, 18))
+
+    def test_punch_refreshes_and_is_append_only(self):
+        at.punch(self.e, t(3, 2, 9), 'IN')
+        d = at.compute_day(self.e, dt.date(2027, 3, 2))
+        self.assertEqual(d.regular, 0)                                                 # 퇴근 기록이 없다
+        at.punch(self.e, t(3, 2, 18), 'OUT', by=self.admin, reason='퇴근 체크 누락')
+        d.refresh_from_db()
+        self.assertEqual(d.regular, 480)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Punch.objects.filter(employee=self.e).update(at=t(3, 2, 8))
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Punch.objects.filter(employee=self.e).delete()
 
     def test_month_summary(self):
         self.day(3, 2, (9, 0), (18, 0))

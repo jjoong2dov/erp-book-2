@@ -20,6 +20,9 @@ from .models import PayAdjustment, PayItem, PayProfile, TaxBracket
 from .services import compute_employee, employees_in, month_range, rule
 
 
+SMALL_TAX = 1000      # 소득세 원천징수 세액이 천 원 미만이면 걷지 않는다(소득세법 제86조)
+
+
 def set_profile(emp, start, **values):
     """공제 기준 넣기. 바뀌지 않은 값은 이전 줄에서 이어받고, 이전 줄은 start 전날까지로 닫는다."""
     keys = ['nps_base', 'health_base', 'emp_insured', 'family', 'children', 'tax_percent']
@@ -44,8 +47,8 @@ def load_tax_table(rows, start, source):
     for a, b in zip(rows, rows[1:]):
         if a[1] != b[0]:
             raise BusinessError(f'간이세액표 구간이 이어지지 않습니다: {a[1]:,}원 다음이 {b[0]:,}원')
-    if len({len(r[2]) for r in rows}) != 1:
-        raise BusinessError('간이세액표의 가족 수 칸 개수가 줄마다 다릅니다.')
+    if len({len(r[2]) for r in rows}) != 1 or not rows[0][2]:
+        raise BusinessError('간이세액표의 가족 수 칸이 없거나 개수가 줄마다 다릅니다.')
     for old in TaxBracket.objects.select_for_update().filter(period__contains=start):
         if old.period.lower == start:
             raise BusinessError('같은 날 시작하는 간이세액표가 이미 있습니다.')
@@ -68,7 +71,10 @@ def income_tax(taxable, prof, pay_date):
         tax, why = max(tax - credit, 0), why + f' - 자녀 {prof.children}명 {credit:,}원'
     if prof.tax_percent != 100:
         why += f' × {prof.tax_percent}%'
-    return cut(Decimal(tax) * prof.tax_percent / 100), why
+    tax = cut(Decimal(tax) * prof.tax_percent / 100)
+    if 0 < tax < SMALL_TAX:
+        return 0, why + f' = {tax:,}원, {SMALL_TAX:,}원 미만이라 걷지 않음'
+    return tax, why
 
 
 def _insured_this_month(emp, first):

@@ -52,6 +52,7 @@ def dept_edit(request, pk=None):
 
     def do(c):
         nonlocal d
+        sv.lock_departments()
         if d and not c['is_active'] and (d.members.filter(is_active=True).exists() or d.children.filter(is_active=True).exists()):
             raise BusinessError('사람이나 아래 부서가 있는 부서는 사용 중지할 수 없습니다.')
         if d is None:

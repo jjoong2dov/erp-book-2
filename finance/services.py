@@ -20,9 +20,11 @@ def ensure_period_open(day, kind='TRADE'):
         raise BusinessError(f'{day:%Y-%m} 은(는) 마감된 기간입니다.')
 
 
-def make_voucher(kind, partner, day, source_type, source_id, supply, user):
-    """입고·출고·반품 확정 안에서 부른다. 같은 원문서로 두 번 만들면 DB 유일 조건이 막는다."""
-    vat = abs(supply) * VAT_RATE // 100 * (1 if supply >= 0 else -1)
+def make_voucher(kind, partner, day, source_type, source_id, supply, user, vat=None):
+    """입고·출고·반품 확정 안에서 부른다. 같은 원문서로 두 번 만들면 DB 유일 조건이 막는다.
+    vat: 반품처럼 원래 전표의 세액에서 나눠 온 값이 있으면 그것을 쓴다."""
+    if vat is None:
+        vat = abs(supply) * VAT_RATE // 100 * (1 if supply >= 0 else -1)
     v = TradeVoucher.objects.create(
         doc_no=next_doc_no('TV', day), kind=kind, partner=partner, voucher_date=day,
         source_type=source_type, source_id=source_id, supply_amount=supply, vat=vat,
@@ -49,15 +51,14 @@ def allocate(payment_id, voucher_id, amount, user, day=None):
     p = Payment.objects.select_for_update().get(pk=payment_id)
     v = TradeVoucher.objects.select_for_update().get(pk=voucher_id)
     day = day or p.paid_date
-    if day != p.paid_date:            # 1권처럼 결제하는 날 배분하면 record_payment 가 이미 검사했다
-        ensure_period_open(day)
+    ensure_period_open(day)
     if p.purpose != 'TRADE':
         raise BusinessError('거래 대금이 아닌 결제는 전표에 맞출 수 없습니다.')
     want = 'SALES' if p.kind == 'IN' else 'PURCHASE'
     if v.kind != want or v.partner_id != p.partner_id:
         raise BusinessError('거래처나 종류가 맞지 않는 전표입니다.')
     if v.total <= 0:
-        raise BusinessError('반품 전표에는 맞출 수 없습니다. 원래 전표와 상계하세요.')
+        raise BusinessError('반품 전표에는 맞출 수 없습니다. 원래 전표에 반품을 뺀 금액만 맞추세요.')
     left = p.amount - p.allocated - p.refunded
     if amount <= 0 or amount > left:
         raise BusinessError(f'남은 결제 금액({left:,}원)을 넘습니다.')
@@ -102,6 +103,9 @@ def close_period(yyyymm, user, kind='TRADE'):
     for need in CLOSE_BEFORE.get(kind, []):
         if not PeriodClose.objects.filter(kind=need, yyyymm=yyyymm).exists():
             raise BusinessError(f'{dict(PeriodClose.KINDS)[need]} 마감을 먼저 하세요.')
+    if kind == 'ATTEND':
+        from hr.attendance import check_before_close as check_attendance
+        check_attendance(yyyymm)
     if kind == 'PAYROLL':
         from payroll.confirm import check_before_close as check_payroll
         check_payroll(yyyymm)

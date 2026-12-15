@@ -6,6 +6,7 @@ from django.db.models import Sum
 
 from accounting.rules import on_payroll, on_payout
 from common.services import BusinessError, audit
+from finance.models import PeriodClose
 from finance.services import ensure_period_open
 from hr.models import Employee
 
@@ -23,12 +24,18 @@ def _people(run):
     return Employee.objects.filter(pk__in=run.lines.values('employee')).order_by('emp_no')
 
 
+def _attend_closed(yyyymm):
+    if not PeriodClose.objects.filter(kind='ATTEND', yyyymm=yyyymm).exists():
+        raise BusinessError('근태 마감이 풀려 있습니다. 근태를 다시 마감한 뒤 하세요.')
+
+
 @transaction.atomic
 def confirm_payroll(run_id, user):
     run = PayrollRun.objects.select_for_update().get(pk=run_id)
     if run.status != 'DRAFT':
         raise BusinessError('이미 확정한 급여입니다.')
     ensure_period_open(_book_day(run), 'PAYROLL')
+    _attend_closed(run.yyyymm)              # 계산한 뒤 근태 마감을 풀었다면 근태가 바뀌는 중일 수 있다
     saved = {(l.employee, l.item.code): l.amount for l in run.lines.select_related('employee', 'item')}
     if not saved:
         raise BusinessError('급여 줄이 없습니다. 먼저 계산하세요.')
@@ -43,7 +50,7 @@ def confirm_payroll(run_id, user):
                 raise BusinessError(f'{emp.name} 의 차인 지급액이 0원보다 작습니다. 공제를 나눠 걷는 등 사람이 정하세요.')
     run.status, run.updated_by = 'CONFIRMED', user
     run.save(update_fields=['status', 'updated_by', 'updated_at'])
-    Payslip.objects.bulk_create([Payslip(run=run, employee=e) for e in people])
+    Payslip.objects.bulk_create([Payslip(run=run, employee=e, hours=_hours(e, run.yyyymm)) for e in people])
     on_payroll(run, _book_day(run), user)
     audit(user, 'CONFIRM', run, after={'yyyymm': run.yyyymm, 'kind': run.kind, 'people': len(people)})
     return run
@@ -80,6 +87,7 @@ def make_correction(original_id, pay_date, reason, user):
         raise BusinessError('정정하는 이유를 적어 주세요.')
     if pay_date < o.pay_date:
         raise BusinessError('정정분 지급일은 원래 지급일보다 앞설 수 없습니다.')
+    _attend_closed(o.yyyymm)
     ensure_period_open(pay_date, 'PAYROLL')             # 마감한 달이면 만들지도 않는다(마감과 같은 잠금으로 줄을 선다)
     if o.corrections.filter(status='DRAFT').exists():
         raise BusinessError('확정하지 않은 정정 급여가 이미 있습니다.')
@@ -161,15 +169,20 @@ def check_before_close(yyyymm):
         raise BusinessError('확정하지 않은 급여가 있습니다.')
 
 
+def _hours(emp, yyyymm):
+    """명세서에 적을 연장·야간·휴일 시간. 확정할 때 박아 둔다: 나중에 근태를 고쳐 정정해도 이미 준 명세서는 그대로여야 한다."""
+    from hr.attendance import month_summary
+    s = month_summary(emp, yyyymm)
+    return [[n, s[k] / 60] for k, n in [('overtime', '연장'), ('night', '야간'), ('holiday', '휴일(8시간까지)'),
+                                        ('holiday_over8', '휴일(8시간 넘음)')] if s[k]]
+
+
 def payslip_data(slip):
     """임금명세서에 적을 것(근로기준법 시행령 제27조의2): 사람, 지급일, 총액, 구성 항목별 금액과 계산 방법, 공제 내역."""
-    from hr.attendance import month_summary
     lines = list(slip.run.lines.filter(employee=slip.employee).select_related('item').order_by('item__sort'))
     earn = [l for l in lines if l.item.kind == 'EARN']
     deduct = [l for l in lines if l.item.kind == 'DEDUCT']
-    s = month_summary(slip.employee, slip.run.yyyymm)
     return dict(slip=slip, run=slip.run, employee=slip.employee, earn=earn, deduct=deduct,
                 gross=sum(l.amount for l in earn), deducted=sum(l.amount for l in deduct),
                 net=net(slip.run, slip.employee),
-                hours=[(n, s[k] / 60) for k, n in [('overtime', '연장'), ('night', '야간'), ('holiday', '휴일(8시간까지)'),
-                                                   ('holiday_over8', '휴일(8시간 넘음)')] if s[k]])
+                hours=slip.hours)

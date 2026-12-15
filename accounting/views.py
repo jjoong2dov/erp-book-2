@@ -97,9 +97,8 @@ def journal_new(request):
     if request.method == 'POST' and head.is_valid() and lines.is_valid():
         c = head.cleaned_data
         try:
-            start = acc.book_start()
-            if start and c['day'] < start:
-                raise BusinessError(f'장부 시작일({start}) 앞 날짜로는 쓸 수 없습니다. 기초잔액과 겹칩니다.')
+            if c['post'] and not request.user.has_perm('accounting.change_journalentry'):
+                raise BusinessError('확정할 권한이 없습니다. "바로 확정"을 끄고 저장하면 다른 사람이 확정합니다.')
             e = acc.create_entry(c['day'], [(l['account'].code, l['debit'] or 0, l['credit'] or 0, l['partner'], l['memo'])
                                             for l in lines.cleaned_data if l.get('account')],
                                  request.user, memo=c['memo'], post=c['post'])

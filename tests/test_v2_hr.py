@@ -60,13 +60,40 @@ class EmployeeTest(TestCase):
     def test_retire_closes_assignment_and_account(self):
         u = User.objects.create_user('kim', password='pw-12345678', department=self.sales)
         e = hs.hire('E002', '김영업', self.sales, day(1, 4), self.sch, self.admin, user=u)
-        hs.retire_employee(e, day(6, 30), self.admin)
+        hs.retire_employee(e, day(6, 30), self.admin, today=day(6, 30))
         u.refresh_from_db()
         self.assertFalse(u.is_active)
         self.assertIsNone(hs.assignment_on(e, day(7, 1)))
         self.assertEqual(hs.assignment_on(e, day(6, 30)).department, self.sales)
         with self.assertRaisesMessage(BusinessError, '퇴사일 뒤로는'):
             hs.transfer(e, self.logi, day(7, 2), self.admin)
+
+    def test_future_retirement_blocks_account_next_day(self):
+        u = User.objects.create_user('kim', password='pw-12345678', department=self.sales)
+        e = hs.hire('E002', '김영업', self.sales, day(1, 4), self.sch, self.admin, user=u)
+        hs.retire_employee(e, day(6, 30), self.admin, today=day(6, 10))
+        active = lambda: User.objects.get(pk=u.pk).is_active
+        self.assertTrue(active())                                       # 마지막 근무일까지는 로그인할 수 있다
+        self.assertEqual(hs.apply_dates(day(6, 30)), (0, []))
+        self.assertEqual(hs.apply_dates(day(7, 1)), (0, [e]))
+        self.assertFalse(active())
+        self.assertEqual(hs.apply_dates(day(7, 1)), (0, []))            # 여러 번 돌려도 같다
+
+    def test_hire_next_month_keeps_account_department(self):
+        u = User.objects.create_user('kim', password='pw-12345678', department=self.sales)
+        hs.hire('E002', '김영업', self.logi, day(4, 1), self.sch, self.admin, user=u, today=day(3, 2))
+        self.assertEqual(User.objects.get(pk=u.pk).department, self.sales)
+        hs.apply_dates(day(4, 1))
+        self.assertEqual(User.objects.get(pk=u.pk).department, self.logi)
+
+    def test_admin_retire_closes_employee_too(self):
+        u = User.objects.create_user('kim', password='pw-12345678', department=self.sales)
+        e = hs.hire('E002', '김영업', self.sales, day(1, 4) - dt.timedelta(365), self.sch, self.admin, user=u)
+        self.client.force_login(self.admin)
+        self.client.post('/admin/accounts/user/', {'action': 'retire_today', '_selected_action': [u.pk]})
+        e.refresh_from_db()
+        self.assertEqual(e.retire_date, dt.date.today())
+        self.assertFalse(User.objects.get(pk=u.pk).is_active)
 
     def test_workdays(self):
         e = hs.hire('E001', '정물류', self.logi, day(3, 3), self.sch, self.admin)

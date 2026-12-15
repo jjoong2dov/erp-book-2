@@ -78,7 +78,7 @@ class AssemblyTest(TestCase):
         o = self.make(1)
         b2 = asm.save_bom(f['set'], [(f['pen'], 5)], self.u)
         self.assertEqual(b2.version, 2)
-        asm.complete_assembly(o.pk, self.u)                              # 먼저 낸 지시는 1판 구성 그대로
+        asm.complete_assembly(o.pk, self.u)                              # 먼저 낸 지시는 1번 버전 구성 그대로
         self.assertEqual(self.bal('pen').qty, 98)
 
     def test_books_by_stock_type(self):
@@ -102,7 +102,10 @@ class AssemblyTest(TestCase):
     def test_stock_type_fixed_after_trade(self):
         with self.assertRaises(IntegrityError), transaction.atomic():
             Item.objects.filter(pk=self.f['pen'].pk).update(stock_type='MATERIAL')
-        Item.objects.filter(pk=self.f['set'].pk).update(stock_type='GOODS')               # 거래 전에는 된다
+        with self.assertRaises(IntegrityError), transaction.atomic():                     # 거래 전이라도 자재 명세서가 있으면 안 된다
+            Item.objects.filter(pk=self.f['set'].pk).update(stock_type='GOODS')
+        new = Item.objects.create(code='M009', name='리본', category=self.f['pen'].category, unit_code='EA')
+        Item.objects.filter(pk=new.pk).update(stock_type='MATERIAL')                      # 아직 쓰이지 않은 품목은 된다
 
     def test_item_form_explains(self):
         self.client.force_login(User.objects.create_superuser('root', password='pw-12345678'))

@@ -58,7 +58,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='leavegrant',
-            constraint=models.CheckConstraint(condition=models.Q(('days__gt', 0)), name='ck_leave_grant_days'),
+            constraint=models.CheckConstraint(condition=models.Q(('days__gte', 0)), name='ck_leave_grant_days'),
         ),
         migrations.AddConstraint(
             model_name='leavegrant',

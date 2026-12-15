@@ -73,7 +73,7 @@ class Command(BaseCommand):
                 CommonCode.objects.update_or_create(group=grp, code=c, defaults={'name': n, 'sort': i})
         for name, perms in ROLES.items():
             g, _ = Group.objects.get_or_create(name=name)
-            g.permissions.set([Permission.objects.get(content_type__app_label=p.split('.')[0],
+            g.permissions.add(*[Permission.objects.get(content_type__app_label=p.split('.')[0],
                                                       codename=p.split('.')[1]) for p in perms])
         depts = {c: Department.objects.get_or_create(code=c, defaults={'name': n})[0]
                  for c, n in [('BUY', '구매팀'), ('SALES', '영업팀'), ('LOGI', '물류팀'), ('FIN', '재무팀'),
@@ -86,8 +86,8 @@ class Command(BaseCommand):
             if created:
                 u.set_password(password)
                 u.save()
-            u.groups.set(Group.objects.filter(name__in=roles))
-            DataScope.objects.update_or_create(user=u, defaults={'scope': scope})
+            u.groups.add(*Group.objects.filter(name__in=roles))         # 빠진 역할만 더한다. 화면에서 바꾼 권한은 지우지 않는다
+            DataScope.objects.get_or_create(user=u, defaults={'scope': scope})
         Warehouse.objects.get_or_create(code='W1', defaults={'name': '본사 창고'})
         cats = {c: ItemCategory.objects.get_or_create(code=c, defaults={'name': n})[0]
                 for c, n in [('PEN', '필기구'), ('PAPER', '종이류'), ('OFFICE', '사무기기')]}

@@ -18,7 +18,12 @@ class ErpUserAdmin(UserAdmin):
         from .services import retire
         for u in queryset:
             try:
-                waiting = retire(u, dt.date.today(), request.user)
+                emp = getattr(u, 'employee', None)           # 2권 5장: 직원 기록(급여 대상)도 함께 끝낸다
+                if emp is not None and emp.retire_date is None:
+                    from hr.services import retire_employee
+                    waiting = retire_employee(emp, dt.date.today(), request.user)
+                else:
+                    waiting = retire(u, dt.date.today(), request.user)
             except BusinessError as e:
                 self.message_user(request, f'{u.username}: {e}', level='error')
                 continue
@@ -28,5 +33,11 @@ class ErpUserAdmin(UserAdmin):
             self.message_user(request, msg)
 
 
-admin.site.register(Department)
+@admin.register(Department)
+class DepartmentAdmin(admin.ModelAdmin):
+    """위 부서는 여기서 바꾸지 않는다. 순환 검사를 거치는 부서 화면(/depts/)에서 바꾼다(2권 4장)."""
+    list_display = ('code', 'name', 'parent', 'is_active')
+    readonly_fields = ('parent',)
+
+
 admin.site.register(DataScope)

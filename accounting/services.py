@@ -1,5 +1,5 @@
 """2권 11장: 분개 전표 만들기·확정·역분개, 회계 전환(기초잔액)."""
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Sum
 
 from common.services import BusinessError, audit, next_doc_no
@@ -18,6 +18,13 @@ def _account(code):
     return a
 
 
+def _after_start(day):
+    """장부 시작일 앞 날짜의 확정 전표는 기초잔액과 겹친다. 만들기·확정·역분개가 모두 여기서 본다."""
+    start = book_start()
+    if start and day < start:
+        raise BusinessError(f'장부 시작일({start}) 앞 날짜로는 쓸 수 없습니다. 기초잔액과 겹칩니다.')
+
+
 @transaction.atomic
 def create_entry(day, lines, user, source_type='MANUAL', source_id=None, memo='', post=True):
     """lines: [(계정 코드, 차변, 대변, 거래처 또는 None, 메모), ...]
@@ -31,6 +38,7 @@ def create_entry(day, lines, user, source_type='MANUAL', source_id=None, memo=''
     for code, debit, credit, *_ in lines:
         if not ((debit > 0 and credit == 0) or (debit == 0 and credit > 0)):
             raise BusinessError(f'{code}: 한 줄은 차변이나 대변 한쪽에만 금액을 적습니다.')
+    _after_start(day)
     if post:
         ensure_period_open(day, 'BOOKS')   # 13장: 회계 마감 기준
     e = JournalEntry.objects.create(doc_no=next_doc_no('JE', day), entry_date=day, source_type=source_type,
@@ -41,7 +49,7 @@ def create_entry(day, lines, user, source_type='MANUAL', source_id=None, memo=''
     if post:
         e.status = JournalEntry.POSTED
         e.save(update_fields=['status'])
-    audit(user, 'JOURNAL', e, after={'doc_no': e.doc_no, 'amount': d, 'source': f'{source_type}:{source_id}'})
+    audit(user, 'JOURNAL' if post else 'CREATE', e, after={'doc_no': e.doc_no, 'amount': d, 'source': f'{source_type}:{source_id}'})
     return e
 
 
@@ -51,6 +59,7 @@ def post_entry(entry_id, user):
     if e.status != JournalEntry.DRAFT:
         raise BusinessError('이미 확정한 전표입니다.')
     ensure_period_open(e.entry_date, 'BOOKS')
+    _after_start(e.entry_date)
     agg = e.lines.aggregate(d=Sum('debit'), c=Sum('credit'))
     if (agg['d'] or 0) != (agg['c'] or 0) or e.lines.count() < 2:
         raise BusinessError(f'차변 {agg["d"] or 0:,}원, 대변 {agg["c"] or 0:,}원 — 맞지 않아 확정할 수 없습니다.')
@@ -71,6 +80,7 @@ def reverse_entry(entry_id, day, user, memo=''):
     if JournalEntry.objects.filter(reverses=e).exists():
         raise BusinessError('이미 역분개한 전표입니다.')
     ensure_period_open(day, 'BOOKS')
+    _after_start(day)
     r = JournalEntry.objects.create(doc_no=next_doc_no('JE', day), entry_date=day, source_type=e.source_type,
                                     source_id=e.source_id, memo=memo or f'{e.doc_no} 역분개', reverses=e,
                                     created_by=user, updated_by=user)
@@ -105,11 +115,18 @@ def open_books(start_date, cash, user, capital=0, payable=None, withheld=None):
     전환일 기준 잔액을 정확히 만들 수 없다 → 그런 거래가 있으면 거부한다(전환일 아침, 업무 전에 실행)."""
     from finance.models import Payment, TradeVoucher
     from finance.services import partner_balance
+    from inventory.models import AssemblyOrder, StockAdjustment
     from masters.models import Partner
+    # 잔액을 읽는 사이 다른 확정이 끼어들면 그 거래는 기초잔액에도 분개에도 없게 된다.
+    # 모든 확정은 ensure_period_open 에서 이 표에 SHARE 잠금을 걸므로, 여기서 더 센 잠금을 잡으면 끝날 때까지 기다린다
+    with connection.cursor() as cur:
+        cur.execute('LOCK TABLE finance_periodclose IN SHARE ROW EXCLUSIVE MODE')
     if BookSetup.objects.exists():
         raise BusinessError('이미 기초잔액을 만들었습니다. 고치려면 역분개 뒤 손으로 조정 분개를 하세요.')
     if (TradeVoucher.objects.filter(voucher_date__gte=start_date).exists()
-            or Payment.objects.filter(paid_date__gte=start_date).exists()):
+            or Payment.objects.filter(paid_date__gte=start_date).exists()
+            or StockAdjustment.objects.filter(adjust_date__gte=start_date).exists()
+            or AssemblyOrder.objects.filter(status='DONE', work_date__gte=start_date).exists()):
         raise BusinessError('전환일 이후 날짜의 거래가 이미 있습니다. 전환일을 바꾸거나 거래 전에 실행하세요.')
     payable, withheld = _payroll_opening(start_date, payable, withheld)
     lines = []
@@ -136,6 +153,8 @@ def open_books(start_date, cash, user, capital=0, payable=None, withheld=None):
             lines.append((acc, stock, 0, None, f'기초 {name}'))
     if capital:
         lines.append(('331', 0, capital, None, '자본금'))
+    if not lines:
+        raise BusinessError('옮길 잔액이 하나도 없습니다. 통장 잔액이나 자본금을 넣으세요.')
     diff = sum(l[1] for l in lines) - sum(l[2] for l in lines)
     if diff > 0:
         lines.append(('375', 0, diff, None, '차액(이월이익잉여금)'))

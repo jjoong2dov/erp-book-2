@@ -17,7 +17,7 @@ from common.services import BusinessError
 from common.web import guarded
 
 from . import attendance as at, leave as lv, services as hs
-from .models import DailyAttendance, Employee, LeaveRequest, OvertimeRequest
+from .models import DailyAttendance, Employee, LeaveGrant, LeaveRequest, OvertimeRequest
 
 
 def _me(request):
@@ -237,8 +237,24 @@ def leave_balance(request):
             for e in Employee.objects.filter(retire_date=None).order_by('emp_no')]
     acts = [dict(label='연차 만들기', url=reverse('leave_grant'), fields=[('day', '이날까지 생겨야 할 연차', 'date', today())])
             ] if request.user.has_perm('hr.add_leavegrant') else []
-    return show_doc(request, '직원별 연차', tables=[('', ['직원', '입사일', '남은 연차', '60일 안에 없어질 연차(건)'], rows)], actions=acts,
-                    note='휴직이 있거나 출근율이 낮은 사람은 자동으로 만들지 않고 이름을 알려 줍니다.')
+    return show_doc(request, '직원별 연차', facts=[('사람이 판정하기', ('입력하기', reverse('leave_judge')))] if acts else [], tables=[('', ['직원', '입사일', '남은 연차', '60일 안에 없어질 연차(건)'], rows)], actions=acts,
+                    note='휴직이 있거나 출근율이 낮은 사람은 자동으로 만들지 않고 이름을 알려 줍니다. 그 기간은 사람이 판정해 넣습니다(안 생기면 0일).')
+
+
+class JudgeForm(forms.Form):
+    employee = Pick(Employee.objects.filter(retire_date=None).order_by('emp_no'), '직원')
+    kind = forms.ChoiceField(choices=LeaveGrant._meta.get_field('kind').choices, label='구분')
+    day = DateField('연차가 생기는 날(입사일에서 센 날)')
+    days = forms.DecimalField(min_value=0, max_value=25, max_digits=4, decimal_places=1, label='일수(안 생기면 0)')
+    note = forms.CharField(max_length=100, label='판정한 이유')
+
+
+@guarded('hr.add_leavegrant')
+def leave_judge(request):
+    def do(c):
+        lv.judge_grant(c['employee'], c['kind'], c['day'], c['days'], c['note'], request.user)
+        return 'leave_balance'
+    return form_page(request, JudgeForm(request.POST or None), '연차 사람이 판정하기', do)
 
 
 @require_POST

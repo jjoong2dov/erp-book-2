@@ -116,6 +116,25 @@ class PayrollTest(TestCase):
         self.month(e, {12: (t(12, 9), t(12, 20)), 22: (t(22, 9), t(22, 20))})
         self.assertEqual(self.lines()['OT_PAY'], 60_000 + 30_000)
 
+    def test_split_month_rounds_once(self):
+        ps.set_pay(self.e, 'BASE', 2_090_010, dt.date(2027, 3, 11))      # 10일 674,193.5… + 21일 1,415,813.2…
+        self.month(self.e)
+        self.assertEqual(self.lines()['BASE'], 2_090_007)                # 따로 반올림해 더하면 2,090,007이 아닐 수 있다
+
+    def test_missing_base_pay_stops(self):
+        e = hs.hire('E009', '기본급 늦음', self.dept, dt.date(2027, 3, 2), self.sch, self.admin)
+        ps.set_pay(e, 'BASE', 2_090_000, dt.date(2027, 3, 10))
+        self.month(e)
+        with self.assertRaisesMessage(BusinessError, '2027-03-02 에 쓸 기본급이 없습니다'):
+            ps.compute_employee(e, '202703')
+
+    def test_rate_of_the_day_worked(self):
+        ps.set_rule('OT_RATE', '1', dt.date(2027, 3, 16), '시험용', dt.date(2027, 3, 1))
+        self.ot(2, t(2, 18), t(2, 20))
+        self.ot(16, t(16, 18), t(16, 20))
+        self.month(self.e, {2: (t(2, 9), t(2, 20)), 16: (t(16, 9), t(16, 20))})
+        self.assertEqual(self.lines()['OT_PAY'], 30_000 + 40_000)        # 2시간 × 1.5, 2시간 × 2.0
+
     def test_missing_attendance_stops(self):
         self.month(self.e)
         DailyAttendance.objects.filter(work_date=dt.date(2027, 3, 10)).delete()

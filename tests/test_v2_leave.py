@@ -88,3 +88,23 @@ class LeaveTest(TestCase):
     def test_missing_attendance_stops(self):
         with self.assertRaisesMessage(BusinessError, '근태가 계산되지 않았습니다'):
             lv.grant_until(self.e, dt.date(2027, 3, 4))
+
+    def test_two_drafts_for_same_day(self):
+        self.attend(HIRE, dt.date(2027, 3, 3))
+        lv.grant_until(self.e, dt.date(2027, 3, 4))
+        a, b = (lv.request_leave(self.e, dt.date(2027, 3, 8), dt.date(2027, 3, 8), 'DAY', '', self.u) for _ in range(2))
+        ap.submit_doc('LV', a.pk, [self.lead], self.u)
+        with self.assertRaisesMessage(BusinessError, '이미 신청한 휴가'):
+            ap.submit_doc('LV', b.pk, [self.lead], self.u)
+
+    def test_person_judges_then_next_period_goes_on(self):
+        hs.add_absence(self.e, dt.date(2027, 2, 10), dt.date(2027, 2, 12), '개인 사정', self.admin)
+        self.attend(HIRE, dt.date(2027, 4, 3))
+        with self.assertRaisesMessage(BusinessError, '사람이 확인하세요'):
+            lv.grant_until(self.e, dt.date(2027, 4, 4))
+        with self.assertRaisesMessage(BusinessError, '연차가 생기는 날이 아닙니다'):
+            lv.judge_grant(self.e, 'MONTHLY', dt.date(2027, 3, 5), 0, '휴직으로 개근 아님', self.admin)
+        lv.judge_grant(self.e, 'MONTHLY', dt.date(2027, 3, 4), 0, '휴직으로 개근 아님', self.admin)
+        made = lv.grant_until(self.e, dt.date(2027, 4, 4))
+        self.assertEqual([str(g.grant_date) for g in made], ['2027-02-04', '2027-04-04'])
+        self.assertEqual(lv.balance(self.e, dt.date(2027, 4, 4)), 2)

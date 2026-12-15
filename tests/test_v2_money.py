@@ -21,3 +21,5 @@ class MoneyTest(SimpleTestCase):
     def test_split_zero_weights(self):
         with self.assertRaises(ValueError):
             split(10, [0, 0])
+        with self.assertRaises(ValueError):
+            split(10, [3, -1])

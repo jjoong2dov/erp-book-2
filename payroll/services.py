@@ -82,14 +82,14 @@ def _fixed(emp, first, last):
         n = sum(1 for d in paid if d in p.period)
         if not n:
             continue
-        amt = won(Decimal(p.amount) * n / days_in)
+        amt = Decimal(p.amount) * n / days_in       # 반올림은 구간을 다 더한 뒤 한 번만
         why = f'{p.amount:,}원' if n == days_in else f'{p.amount:,}원 × {n}/{days_in}일'
         if p.item.code in out:
             out[p.item.code][0] += amt
             out[p.item.code][1] += ' + ' + why
         else:
             out[p.item.code] = [amt, why]
-    return out
+    return {code: [won(amt), why] for code, (amt, why) in out.items()}
 
 
 def _check_attendance(emp, first, last):
@@ -101,34 +101,50 @@ def _check_attendance(emp, first, last):
         raise BusinessError(f'{emp.name} {missing[0]} 근태가 계산되지 않았습니다.')
 
 
+def _check_pay(emp, first, last):
+    """통상임금 항목(기본급)이 없는 날이 있으면 멈춘다. 그냥 두면 그날 치가 조용히 빠진 급여가 나간다."""
+    spans = list(EmployeePay.objects.filter(employee=emp, item__ordinary=True).values_list('period', flat=True))
+    missing = [d for d in _paid_days(emp, first, last) if not any(d in p for p in spans)]
+    if missing:
+        raise BusinessError(f'{emp.name} {missing[0]} 에 쓸 기본급이 없습니다. 고정 항목의 시작일을 확인하세요.')
+
+
 def compute_employee(emp, yyyymm):
     """한 사람의 그달 지급 줄 목록 [(item_code, amount, basis)]. 저장하지 않는다(미리 보기·시험용)."""
     first, last = month_range(yyyymm)
     _check_attendance(emp, first, last)
+    _check_pay(emp, first, last)
     lines = [(code, amt, why) for code, (amt, why) in _fixed(emp, first, last).items()]
     # 통상시급은 일한 '그날'의 통상임금으로 구한다. 달 중간에 임금이 바뀌면 날마다 시급이 다르다
     ordinary = list(EmployeePay.objects.filter(employee=emp, item__ordinary=True, period__overlap=DateRange(
         first, last + dt.timedelta(1))))
     days = list(DailyAttendance.objects.filter(employee=emp, work_date__range=(first, last)).order_by('work_date'))
-    hours = rule('MONTHLY_HOURS', last)
+    rules = {}
 
-    def pay(code, field, rate, label, sign=1):
-        by = {}                                  # {그날 통상임금 합계: 분}
+    def on(key, day):
+        if (key, day) not in rules:
+            rules[key, day] = rule(key, day)
+        return rules[key, day]
+
+    def pay(code, field, rate_of, label, sign=1):
+        by = {}                                  # {(그날 통상임금, 월 소정 시간, 배율): 분}. 규칙도 일한 그날의 값
         for d in days:
             if getattr(d, field):
                 base = sum(p.amount for p in ordinary if d.work_date in p.period)
-                by[base] = by.get(base, 0) + getattr(d, field)
+                key = (base, on('MONTHLY_HOURS', d.work_date), rate_of(d.work_date))
+                by[key] = by.get(key, 0) + getattr(d, field)
         if not by:
             return
-        amt = won(sum(Decimal(b) * m * rate / (hours * 60) for b, m in by.items()))
-        why = ' + '.join(f'통상시급 {b:,}원÷{float(hours):g}시간 × {m / 60:g}시간' for b, m in by.items())
-        lines.append((code, sign * amt, (f'({why})' if len(by) > 1 else why) + f' × {float(rate):g} ({label})'))
+        amt = won(sum(Decimal(b) * m * rate / (hours * 60) for (b, hours, rate), m in by.items()))
+        why = ' + '.join(f'통상시급 {b:,}원÷{float(hours):g}시간 × {m / 60:g}시간 × {float(rate):g}'
+                         for (b, hours, rate), m in by.items())
+        lines.append((code, sign * amt, f'{why} ({label})'))
 
-    pay('OT_PAY', 'overtime', 1 + rule('OT_RATE', last), '연장')
-    pay('HOL_PAY', 'holiday', 1 + rule('HOL_RATE', last), '휴일 8시간까지')
-    pay('HOL_PAY8', 'holiday_over8', 1 + rule('HOL_OVER8_RATE', last), '휴일 8시간 넘음')
-    pay('NIGHT_PAY', 'night', rule('NIGHT_RATE', last), '야간 가산분만')
-    pay('ABSENT_DED', 'short', Decimal(1), '지각·조퇴·결근, 무급', -1)
+    pay('OT_PAY', 'overtime', lambda d: 1 + on('OT_RATE', d), '연장')
+    pay('HOL_PAY', 'holiday', lambda d: 1 + on('HOL_RATE', d), '휴일 8시간까지')
+    pay('HOL_PAY8', 'holiday_over8', lambda d: 1 + on('HOL_OVER8_RATE', d), '휴일 8시간 넘음')
+    pay('NIGHT_PAY', 'night', lambda d: on('NIGHT_RATE', d), '야간 가산분만')
+    pay('ABSENT_DED', 'short', lambda d: Decimal(1), '지각·조퇴·결근, 무급', -1)
     return lines
 
 

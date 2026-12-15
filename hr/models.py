@@ -158,7 +158,7 @@ class LeaveGrant(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['employee', 'kind', 'grant_date'], name='uq_leave_grant'),
-                       models.CheckConstraint(condition=Q(days__gt=0), name='ck_leave_grant_days'),
+                       models.CheckConstraint(condition=Q(days__gte=0), name='ck_leave_grant_days'),
                        models.CheckConstraint(condition=Q(expire_date__gt=F('grant_date')), name='ck_leave_grant_expire')]
 
 

@@ -23,10 +23,11 @@ def _visible(user):
 @login_required
 def inbox(request):
     sent = ApprovalDoc.objects.filter(drafter=request.user).order_by('-id')[:50]
-    done = _visible(request.user).filter(lines__approver=request.user).exclude(
-        status='IN_PROGRESS').order_by('-id')[:50]
+    mine = Q(lines__approver=request.user) | Q(lines__acted_by=request.user)
+    done = _visible(request.user).filter(mine & ~Q(lines__status='WAITING')).distinct().order_by('-id')[:50]
+    cc = ApprovalDoc.objects.filter(ccs__user=request.user).order_by('-id')[:50]
     return render(request, 'erp/approval_inbox.html',
-                  dict(todo=ap.inbox(request.user), sent=sent, done=done))
+                  dict(todo=ap.inbox(request.user), sent=sent, done=done, cc=cc))
 
 
 def _facts(doc):
@@ -41,7 +42,8 @@ def detail(request, pk):
                doc.lines.filter(step=doc.current_step, approver__in=[request.user.pk, *ap.owners_for(request.user)]).exists())
     return render(request, 'erp/approval_detail.html', dict(
         doc=doc, po=doc.order, facts=_facts(doc), lines=doc.lines.select_related('approver', 'acted_by'),
-        history=doc.history.select_related('actor').order_by('id'), my_turn=my_turn))
+        history=doc.history.select_related('actor').order_by('id'), my_turn=my_turn,
+        can_attach=_can_attach(doc, request.user)))
 
 
 @login_required
@@ -69,9 +71,17 @@ ALLOWED_EXT = {'.pdf', '.png', '.jpg', '.jpeg', '.xlsx', '.docx', '.hwp', '.hwpx
 MAX_SIZE = 10 * 1024 * 1024  # 10MB
 
 
+def _can_attach(doc, user):
+    """첨부는 결재가 끝나기 전까지, 올린 사람과 결재선에 있는 사람만. 참조자는 보기만 한다."""
+    return doc.status == 'IN_PROGRESS' and (
+        doc.drafter_id == user.pk or doc.lines.filter(approver__in=[user.pk, *ap.owners_for(user)]).exists())
+
+
 @login_required
 def attach_upload(request, pk):
     doc = get_object_or_404(_visible(request.user), pk=pk)
+    if not _can_attach(doc, request.user):
+        raise PermissionDenied
     f = request.FILES.get('file')
     if request.method == 'POST' and f:
         import os
