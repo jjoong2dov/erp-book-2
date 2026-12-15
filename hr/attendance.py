@@ -16,7 +16,7 @@ from django.utils import timezone
 from common.services import BusinessError, audit, next_doc_no
 
 from . import services as hs
-from .models import DailyAttendance, Employee, Holiday, OvertimeRequest, Punch
+from .models import DailyAttendance, Employee, Holiday, LeaveRequest, OvertimeRequest, Punch
 
 MIN = dt.timedelta(minutes=1)
 
@@ -92,12 +92,14 @@ def compute_day(emp, day):
     lunch = [(_at(day, dt.time(12)), _at(day, dt.time(12)) + dt.timedelta(minutes=sch.break_minutes))]
     approved = [(o.start, o.end) for o in OvertimeRequest.objects.filter(employee=emp, work_date=day,
                                                                          status='APPROVED')]
-    regular = overtime = holiday = over8 = short = 0
+    regular = overtime = holiday = over8 = short = leave = 0
     worked = []
     if workday:
         reg_spans = _minus(_overlap(present, window), lunch)
-        regular = min(_minutes(reg_spans), 480)
-        short = 480 - regular
+        lv = LeaveRequest.objects.filter(employee=emp, status='APPROVED', start_date__lte=day, end_date__gte=day)
+        leave = min(sum(480 if r.unit == 'DAY' else 240 for r in lv), 480)      # 15장: 승인된 휴가
+        regular = min(_minutes(reg_spans), 480 - leave)
+        short = 480 - leave - regular
         ot_spans = _overlap(_minus(present, window), approved)
         overtime = _minutes(ot_spans)
         worked = reg_spans + ot_spans
@@ -109,7 +111,7 @@ def compute_day(emp, day):
     night = _minutes(_overlap(worked, _night(day)))
     d, _ = DailyAttendance.objects.update_or_create(
         employee=emp, work_date=day,
-        defaults=dict(is_workday=workday, first_in=first_in, last_out=last_out, regular=regular, short=short,
+        defaults=dict(is_workday=workday, first_in=first_in, last_out=last_out, regular=regular, short=short, leave=leave,
                       overtime=overtime, night=night, holiday=holiday, holiday_over8=over8))
     return d
 
@@ -128,7 +130,7 @@ def compute_month(emp, yyyymm):
 def month_summary(emp, yyyymm):
     y, m = int(yyyymm[:4]), int(yyyymm[4:])
     qs = DailyAttendance.objects.filter(employee=emp, work_date__year=y, work_date__month=m)
-    keys = ['regular', 'short', 'overtime', 'night', 'holiday', 'holiday_over8']
+    keys = ['regular', 'short', 'leave', 'overtime', 'night', 'holiday', 'holiday_over8']
     s = {k: sum(getattr(d, k) for d in qs) for k in keys}
     s['days'] = qs.count()
     return s

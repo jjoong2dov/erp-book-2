@@ -132,6 +132,7 @@ class DailyAttendance(models.Model):
     last_out = models.DateTimeField(null=True, blank=True)
     regular = models.PositiveIntegerField(default=0)        # 소정 근로 인정(최대 480)
     short = models.PositiveIntegerField(default=0)          # 지각·조퇴·결근으로 모자란 소정 근로
+    leave = models.PositiveIntegerField(default=0)          # 승인된 휴가(종일 480, 반차 240). 깎지 않는다
     overtime = models.PositiveIntegerField(default=0)       # 연장(근무일, 승인된 시간)
     night = models.PositiveIntegerField(default=0)          # 야간(22~06시, 인정된 근로 중)
     holiday = models.PositiveIntegerField(default=0)        # 휴일 근로 8시간까지

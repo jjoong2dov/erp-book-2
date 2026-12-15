@@ -1,6 +1,7 @@
 """2권 15장: 연차(입사일 기준). 근로기준법 제60조를 이 책의 예제 범위로 옮긴 것이다.
 
-- 1년 미만(또는 1년 출근율 80% 미만): 1개월 개근하면 1일. 입사 뒤 1년 동안 최대 11일. 입사일부터 1년 안에 써야 한다.
+- 1년 출근율이 80% 미만이면(개근한 달마다 1일) 자동 판정하지 않고 멈춘다.
+- 1년 미만: 1개월 개근하면 1일. 입사 뒤 1년 동안 최대 11일. 입사일부터 1년 안에 써야 한다.
 - 1년 동안 80% 이상 출근: 15일. 1년이 지난 다음 날(입사 기념일)에 생기고, 그날 재직 중이어야 한다.
 - 3년 이상: 최초 1년을 넘는 계속 근로 2년마다 1일 더해 최대 25일.
 - 1년 단위 연차는 생긴 날부터 1년 안에 쓴다. 남은 날의 수당·사용 촉진은 이 책 범위 밖(사람이 판단).
@@ -97,7 +98,9 @@ def grant_until(emp, today):
         if _has_absence(emp, start, grant_day):
             raise BusinessError(f'{start}~{grant_day} 에 휴직이 있어 자동으로 판정하지 않습니다. 사람이 확인하세요.')
         work, present = _attendance(emp, start, grant_day)
-        if work and present * 100 >= work * 80:
+        if work and present * 100 < work * 80:
+            raise BusinessError(f'{start}~{grant_day} 출근율이 80% 미만이라 자동으로 판정하지 않습니다. 사람이 확인하세요.')
+        if work:
             g, created = LeaveGrant.objects.get_or_create(employee=emp, kind='ANNUAL', grant_date=grant_day, defaults=dict(
                 expire_date=add_years(grant_day, 1), days=Decimal(annual_days(n)), note=f'{n}년 근무'))
             made += [g] if created else []
@@ -167,7 +170,15 @@ def approve_leave(pk, user):
             break
     if need > 0:
         raise BusinessError(f'남은 연차가 모자랍니다({r.days - need}일만 가능).')
+    _recompute(r)
     return r
+
+
+def _recompute(r):
+    """이미 계산해 둔 날의 근태를 휴가에 맞춰 다시 계산한다. 근태 마감한 달이면 compute_day 가 거부한다."""
+    from .attendance import compute_day
+    for d in DailyAttendance.objects.filter(employee=r.employee, work_date__range=(r.start_date, r.end_date)):
+        compute_day(r.employee, d.work_date)
 
 
 def reject_leave(pk, user):
@@ -186,4 +197,5 @@ def cancel_leave(pk, user):
     ensure_period_open(r.start_date, 'ATTEND')
     for u in list(r.uses.filter(days__gt=0)):
         LeaveUse.objects.create(request=r, grant=u.grant, days=-u.days)
+    _recompute(r)
     return r
