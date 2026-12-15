@@ -1267,14 +1267,18 @@
 | partner_id | bigint | 아니오 |  |
 | updated_by_id | bigint | 예 |  |
 | purpose | character varying(8) | 아니오 | 'TRADE'::character varying |
+| refund_of_id | bigint | 예 |  |
+| refunded | bigint | 아니오 | 0 |
 
 제약:
 
 - `ck_payment_allocated` CHECK (((allocated >= 0) AND (allocated <= amount)))
 - `ck_payment_amount` CHECK ((amount > 0))
-- `ck_payment_purpose` CHECK ((((purpose)::text = 'TRADE'::text) OR ((allocated = 0) AND ((kind)::text = 'OUT'::text) AND ((purpose)::text = 'EXPENSE'::text))))
+- `ck_payment_purpose` CHECK (((((purpose)::text = 'TRADE'::text) AND (refund_of_id IS NULL)) OR ((allocated = 0) AND ((kind)::text = 'OUT'::text) AND ((purpose)::text = 'EXPENSE'::text) AND (refund_of_id IS NULL) AND (refunded = 0)) OR ((allocated = 0) AND ((purpose)::text = 'REFUND'::text) AND (refund_of_id IS NOT NULL) AND (refunded = 0))))
+- `ck_payment_refunded` CHECK (((refunded >= 0) AND (refunded <= (amount - allocated))))
 - `finance_payment_created_by_id_d7a8491e_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 - `finance_payment_partner_id_0f3a305c_fk_masters_partner_id` FOREIGN KEY (partner_id) REFERENCES masters_partner(id) DEFERRABLE INITIALLY DEFERRED
+- `finance_payment_refund_of_id_bc0fe123_fk_finance_payment_id` FOREIGN KEY (refund_of_id) REFERENCES finance_payment(id) DEFERRABLE INITIALLY DEFERRED
 - `finance_payment_updated_by_id_447739da_fk_accounts_user_id` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 - `finance_payment_doc_no_key` UNIQUE (doc_no)
 
@@ -1283,6 +1287,7 @@
 - `finance_payment_created_by_id_d7a8491e` btree (created_by_id)
 - `finance_payment_doc_no_f8388107_like` btree (doc_no varchar_pattern_ops)
 - `finance_payment_partner_id_0f3a305c` btree (partner_id)
+- `finance_payment_refund_of_id_bc0fe123` btree (refund_of_id)
 - `finance_payment_updated_by_id_447739da` btree (updated_by_id)
 
 ### finance_paymentallocation
@@ -1293,12 +1298,16 @@
 | amount | bigint | 아니오 |  |
 | payment_id | bigint | 아니오 |  |
 | voucher_id | bigint | 아니오 |  |
+| alloc_date | date | 예 |  |
+| reverses_id | bigint | 예 |  |
 
 제약:
 
-- `ck_alloc_amount` CHECK ((amount > 0))
+- `ck_alloc_amount` CHECK ((((amount > 0) AND (reverses_id IS NULL)) OR ((amount < 0) AND (reverses_id IS NOT NULL))))
 - `finance_paymentalloc_payment_id_239cff1e_fk_finance_p` FOREIGN KEY (payment_id) REFERENCES finance_payment(id) DEFERRABLE INITIALLY DEFERRED
+- `finance_paymentalloc_reverses_id_0ae94d0d_fk_finance_p` FOREIGN KEY (reverses_id) REFERENCES finance_paymentallocation(id) DEFERRABLE INITIALLY DEFERRED
 - `finance_paymentalloc_voucher_id_2c86f967_fk_finance_t` FOREIGN KEY (voucher_id) REFERENCES finance_tradevoucher(id) DEFERRABLE INITIALLY DEFERRED
+- `finance_paymentallocation_reverses_id_key` UNIQUE (reverses_id)
 
 인덱스:
 

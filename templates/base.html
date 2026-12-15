@@ -58,6 +58,7 @@
    <li class="nav-item dropdown"><a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">재무</a>
     <ul class="dropdown-menu"><li><a class="dropdown-item" href="{% url 'voucher_list' %}">거래 전표</a></li>
     <li><a class="dropdown-item" href="{% url 'balance_list' %}">거래처 잔액</a></li>
+    {% if perms.finance.add_paymentallocation %}<li><a class="dropdown-item" href="{% url 'payment_list' %}">수금·지급 목록</a></li>{% endif %}
     {% if perms.finance.add_payment %}<li><a class="dropdown-item" href="{% url 'payment_new' %}">수금·지급 입력</a></li>{% endif %}
     {% if perms.finance.add_periodclose %}<li><a class="dropdown-item" href="{% url 'close_list' %}">월 마감</a></li>{% endif %}</ul></li>
    {% endif %}

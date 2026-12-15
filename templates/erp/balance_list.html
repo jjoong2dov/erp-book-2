@@ -1,6 +1,7 @@
 {% extends 'base.html' %}{% load erp %}
 {% block content %}
 <h4>거래처 잔액</h4>
-<table class="table table-sm w-auto"><thead><tr><th>거래처</th><th class="num">미수금(받을 돈)</th><th class="num">미지급금(줄 돈)</th></tr></thead><tbody>
-{% for p, b in rows %}<tr><td>{{ p }}</td><td class="num">{{ b.receivable|won }}</td><td class="num">{{ b.payable|won }}</td></tr>{% endfor %}</tbody></table>
+<table class="table table-sm w-auto"><thead><tr><th>거래처</th><th class="num">미수금(받을 돈)</th><th class="num">미지급금(줄 돈)</th><th class="num">안 맞춘 수금(선입금)</th><th class="num">안 맞춘 지급(선지급)</th></tr></thead><tbody>
+{% for p, b in rows %}<tr><td>{{ p }}</td><td class="num">{{ b.receivable|won }}</td><td class="num">{{ b.payable|won }}</td><td class="num">{{ b.received|won }}</td><td class="num">{{ b.paid|won }}</td></tr>{% endfor %}</tbody></table>
+<p class="text-muted small">음수인 미수금은 미리 받은 돈, 음수인 미지급금은 미리 준 돈입니다. 안 맞춘 금액은 어느 전표의 돈인지 아직 정하지 않은 것이고, 잔액에는 이미 들어 있습니다.</p>
 {% endblock %}

@@ -1,4 +1,4 @@
-"""2권 8장 화면: 지출 결의."""
+"""2권 8·10장 화면: 지출 결의, 배분 취소·환급."""
 import datetime as dt
 
 from django import forms
@@ -8,12 +8,12 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from approval import services as ap
-from common.screens import DateField, Pick, form_page, post_day, show_doc, show_list, today
+from common.screens import DateField, Pick, form_page, post_day, post_int, show_doc, show_list, today
 from common.web import guarded, scoped
 from masters.models import Partner
 
 from . import services as fs
-from .models import Expense
+from .models import Expense, Payment, PaymentAllocation
 
 
 def _mine(user):
@@ -72,3 +72,21 @@ def expense_pay(request, pk):
     fs.pay_expense(pk, post_day(request), request.user)
     messages.success(request, '지급했습니다.')
     return redirect('expense_detail', pk)
+
+
+@require_POST
+@guarded('finance.add_paymentallocation')
+def alloc_undo(request, pk):
+    a = get_object_or_404(PaymentAllocation, pk=pk)
+    fs.unallocate(a.pk, post_day(request), request.user)
+    messages.success(request, '배분을 취소했습니다. 다시 맞추거나 환급하세요.')
+    return redirect('payment_detail', a.payment_id)
+
+
+@require_POST
+@guarded('finance.add_payment')
+def payment_refund(request, pk):
+    get_object_or_404(Payment, pk=pk)
+    r = fs.refund(pk, post_int(request, 'amount'), post_day(request), request.user)
+    messages.success(request, f'{r.doc_no} 환급을 기록했습니다.')
+    return redirect('payment_detail', pk)

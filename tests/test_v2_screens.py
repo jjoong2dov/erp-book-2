@@ -8,7 +8,8 @@ from django.utils import timezone
 
 from accounts.models import Department, User
 from approval.models import ApprovalDoc, ApprovalRule
-from finance.models import Expense, Payment
+from finance import services as fs
+from finance.models import Expense, Payment, PaymentAllocation
 from hr.models import Employee, Holiday
 from inventory.doc_services import adjust
 from inventory.models import StockTransfer
@@ -196,3 +197,17 @@ class ScreenTest(TestCase):
         self.post('transfer_new', bad='부족', **head, **self.lines(dict(item=self.item.pk, qty=11)))
         self.post('transfer_new', ok='제2 창고', **head, **self.lines(dict(item=self.item.pk, qty=4)))
         self.assertEqual(StockTransfer.objects.get().lines.get().amount, 4000)
+
+    def test_unallocate_and_refund(self):
+        c = Partner.objects.get(code='C001')
+        v = fs.make_voucher('SALES', c, dt.date(2026, 3, 2), 'SHIPMENT', 1, 100_000, self.u['admin'])
+        p = fs.record_payment('IN', c, dt.date(2026, 3, 3), 150_000, self.u['admin'])
+        fs.allocate(p.pk, v.pk, 110_000, self.u['admin'])
+        self.go('choi')
+        self.assertContains(self.client.get(reverse('payment_detail', args=[p.pk])), '남은 금액 40,000원')
+        self.post('payment_refund', p.pk, bad='넘습니다', amount=50_000, day='2026-03-04')
+        self.post('payment_refund', p.pk, ok='환급을 기록했습니다', amount=40_000, day='2026-03-04')
+        a = PaymentAllocation.objects.get()
+        self.post('alloc_undo', a.pk, ok='배분을 취소했습니다', day='2026-03-05')
+        self.post('alloc_undo', a.pk, bad='이미 취소한', day='2026-03-05')
+        self.assertNotContains(self.client.get(reverse('payment_detail', args=[p.pk])), '맞춤 취소')

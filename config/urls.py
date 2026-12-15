@@ -72,6 +72,7 @@ urlpatterns = [
     path('vouchers/', fv.voucher_list, name='voucher_list'),
     path('balances/', fv.balance_list, name='balance_list'),
     path('close/', fv.close_list, name='close_list'),
+    path('payments/', fv.payment_list, name='payment_list'),
     path('payments/new/', fv.payment_new, name='payment_new'),
     path('payments/<int:pk>/', fv.payment_detail, name='payment_detail'),
 
@@ -105,4 +106,6 @@ urlpatterns = [
     path('expenses/<int:pk>/pay/', ev.expense_pay, name='expense_pay'),
     path('transfers/', mvv.transfer_list, name='transfer_list'),                           # 9장
     path('transfers/new/', mvv.transfer_new, name='transfer_new'),
+    path('allocations/<int:pk>/undo/', ev.alloc_undo, name='alloc_undo'),                  # 10장
+    path('payments/<int:pk>/refund/', ev.payment_refund, name='payment_refund'),
 ]
