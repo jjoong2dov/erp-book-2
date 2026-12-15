@@ -27,3 +27,13 @@ def register_all():
                   submit=fs.submit_expense, approved=fs.approve_expense,
                   rejected=fs.reject_expense, recalled=fs.recall_expense, amount=lambda e: e.amount,
                   facts=lambda e: [('받는 곳', e.payee.name), ('금액', f'{e.amount:,}원'), ('일자', e.expense_date)]))
+    from django.utils.timezone import localtime
+
+    from hr import attendance as at
+    from hr.models import OvertimeRequest
+    register(Kind(code='OT', name='초과 근무', field='overtime',
+                  get=lambda pk: OvertimeRequest.objects.get(pk=pk),
+                  title=lambda o: f'초과 근무 {o.doc_no} {o.employee.name} {o.work_date}',
+                  submit=at.submit_ot, approved=at.approve_ot, rejected=at.reject_ot, recalled=at.recall_ot,
+                  facts=lambda o: [('시작', f'{localtime(o.start):%Y-%m-%d %H:%M}'), ('끝', f'{localtime(o.end):%Y-%m-%d %H:%M}'),
+                                   ('사유', o.reason)]))

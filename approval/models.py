@@ -2,7 +2,8 @@ from django.conf import settings
 from django.contrib.postgres.constraints import ExclusionConstraint
 from django.contrib.postgres.fields import DateRangeField, RangeOperators
 from django.db import models
-from django.db.models import F, Q
+from django.db.models import F, Func, Q
+from django.db.models.lookups import Exact
 
 from common.models import Stamped
 
@@ -20,6 +21,8 @@ class ApprovalDoc(Stamped):
                                 related_name='approvals')
     expense = models.ForeignKey('finance.Expense', on_delete=models.PROTECT, null=True, blank=True,
                                 related_name='approvals')
+    overtime = models.ForeignKey('hr.OvertimeRequest', on_delete=models.PROTECT, null=True, blank=True,
+                                 related_name='approvals')
     title = models.CharField(max_length=200)
     drafter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
                                 related_name='drafted_approvals')
@@ -35,14 +38,19 @@ class ApprovalDoc(Stamped):
                                                            'REJECTED', 'RECALLED']),
                                    name='ck_approval_status'),
             # 종류에 맞는 칸 하나만 채운다(나머지는 비어야 한다)
-            models.CheckConstraint(condition=Q(kind='PO', order__isnull=False, request__isnull=True, expense__isnull=True) |
-                                   Q(kind='PR', order__isnull=True, request__isnull=False, expense__isnull=True) |
-                                   Q(kind='EX', order__isnull=True, request__isnull=True, expense__isnull=False),
+            # (14장부터는 칸이 넷이라, 채워진 칸 수를 세는 식으로 쓴다)
+            models.CheckConstraint(condition=(Q(kind='PO', order__isnull=False) | Q(kind='PR', request__isnull=False) |
+                                              Q(kind='EX', expense__isnull=False) | Q(kind='OT', overtime__isnull=False)),
                                    name='ck_approval_target'),
+            models.CheckConstraint(condition=Exact(Func(F('order'), F('request'), F('expense'), F('overtime'),
+                                                        function='num_nonnulls', output_field=models.IntegerField()), 1),
+                                   name='ck_approval_one_target'),
             models.UniqueConstraint(fields=['request'], condition=Q(status='IN_PROGRESS'),
                                     name='uq_one_open_approval_per_pr'),
             models.UniqueConstraint(fields=['expense'], condition=Q(status='IN_PROGRESS'),
                                     name='uq_one_open_approval_per_ex'),
+            models.UniqueConstraint(fields=['overtime'], condition=Q(status='IN_PROGRESS'),
+                                    name='uq_one_open_approval_per_ot'),
         ]
 
 

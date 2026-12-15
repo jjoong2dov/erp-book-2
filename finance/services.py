@@ -112,6 +112,9 @@ def close_period(yyyymm, user, kind='TRADE'):
     if kind == 'TRADE':
         from inventory.doc_services import check_before_close as check_counts
         check_counts(yyyymm)
+    if kind == 'ATTEND':
+        from hr.attendance import check_before_close as check_attendance
+        check_attendance(yyyymm)
     if kind == 'BOOKS':
         from accounting.reports import check_before_close
         check_before_close(yyyymm)

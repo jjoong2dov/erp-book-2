@@ -10,6 +10,7 @@ from common import audit_views as adv
 from common import views as cv
 from finance import expense_views as ev
 from finance import views as fv
+from hr import time_views as tv
 from hr import views as hv
 from inventory import doc_views as dv
 from inventory import move_views as mvv
@@ -119,4 +120,12 @@ urlpatterns = [
     path('books/income/', bv.income, name='income'),
     path('books/position/', bv.position, name='position'),
     path('books/reconcile/', bv.reconcile, name='reconcile'),
+    path('attendance/', tv.attendance_month, name='attendance_month'),                     # 14장
+    path('attendance/compute/', tv.attendance_compute, name='attendance_compute'),
+    path('attendance/punch/', tv.punch_new, name='punch_new'),
+    path('attendance/<int:pk>/', tv.attendance_person, name='attendance_person'),
+    path('overtime/', tv.overtime_list, name='overtime_list'),
+    path('overtime/new/', tv.overtime_new, name='overtime_new'),
+    path('overtime/<int:pk>/', tv.overtime_detail, name='overtime_detail'),
+    path('overtime/<int:pk>/submit/', tv.overtime_submit, name='overtime_submit'),
 ]

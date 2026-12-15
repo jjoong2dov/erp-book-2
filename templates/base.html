@@ -41,6 +41,7 @@
    <li class="nav-item"><a class="nav-link" href="{% url 'approval_inbox' %}">결재함</a></li>
    <li class="nav-item dropdown"><a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">신청</a>
     <ul class="dropdown-menu">
+    <li><a class="dropdown-item" href="{% url 'overtime_list' %}">초과 근무</a></li>
     {% if perms.purchase.view_purchaserequest %}<li><a class="dropdown-item" href="{% url 'request_list' %}">구매 요청</a></li>{% endif %}
     {% if perms.finance.view_expense %}<li><a class="dropdown-item" href="{% url 'expense_list' %}">지출 결의</a></li>{% endif %}
     <li><a class="dropdown-item" href="{% url 'delegation_list' %}">결재 위임</a></li>
@@ -52,6 +53,7 @@
     <li><a class="dropdown-item" href="{% url 'employee_list' %}">직원</a></li>
     {% if perms.accounts.view_department %}<li><a class="dropdown-item" href="{% url 'dept_tree' %}">부서</a></li>{% endif %}
     {% if perms.hr.view_holiday %}<li><a class="dropdown-item" href="{% url 'holiday_list' %}">휴일 달력</a></li>{% endif %}
+    {% if perms.hr.view_dailyattendance %}<li><a class="dropdown-item" href="{% url 'attendance_month' %}">근태</a></li>{% endif %}
     </ul></li>
    {% endif %}
    {% if perms.finance.view_tradevoucher %}

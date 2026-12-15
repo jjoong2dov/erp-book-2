@@ -89,7 +89,8 @@ class ScreenTest(TestCase):
 
     def test_lists_open_for_their_role(self):
         for user, names in {
-            'seo': ['dept_tree', 'employee_list', 'holiday_list', 'rule_list', 'approver_change'],
+            'seo': ['dept_tree', 'employee_list', 'holiday_list', 'rule_list', 'approver_change', 'attendance_month', 
+                    'punch_new', 'overtime_list'],
             'choi': ['journal_list', 'trial_balance', 'income', 'position', 'reconcile', 'books_open', 'expense_list'],
             'han': ['transfer_list', 'request_list'],
         }.items():
@@ -155,6 +156,23 @@ class ScreenTest(TestCase):
         self.post('delegation_new', bad='자기 자신', delegate=self.u['lee'].pk, start=day, end=day)
         self.post('delegation_new', ok='→', delegate=self.u['han'].pk, start=day, end=day)
         self.post('delegation_new', bad='기간이 겹칩니다', delegate=self.u['han'].pk, start=day, end=day)
+        self.go('kim')
+        self.post('overtime_new', ok='결재를 올렸습니다', day='2026-03-03', start='2026-03-03T18:00', end='2026-03-03T20:00', reason='재고 정리')
+        doc = self.approve('han')
+        self.assertEqual(doc.lines.get().acted_by, self.u['han'])
+        self.go('park')
+        self.assertEqual(self.client.get(reverse('approval_detail', args=[doc.pk])).status_code, 404)
+
+    def test_replace_retired_approver(self):
+        self.go('kim')
+        self.post('overtime_new', day='2026-03-03', start='2026-03-03T18:00', end='2026-03-03T20:00', reason='재고 정리')
+        self.go('seo')
+        self.post('employee_retire', self.emp['lee'].pk, ok='멈춘 결재가 1건', day='2026-12-01')
+        self.assertContains(self.client.get(reverse('approver_change')), '사용 중지됨')
+        line = ApprovalDoc.objects.get().lines.get()
+        self.post('approver_change', ok='결재자를 바꿨습니다', line=line.pk, user=self.u['ceo'].pk)
+        self.approve('ceo')
+
     # ---- 8장 ----
 
     def test_request_to_order(self):

@@ -1025,16 +1025,19 @@
 | kind | character varying(10) | 아니오 | 'PO'::character varying |
 | expense_id | bigint | 예 |  |
 | request_id | bigint | 예 |  |
+| overtime_id | bigint | 예 |  |
 
 제약:
 
 - `approval_approvaldoc_current_step_check` CHECK ((current_step >= 0))
+- `ck_approval_one_target` CHECK ((num_nonnulls(order_id, request_id, expense_id, overtime_id) = 1))
 - `ck_approval_status` CHECK (((status)::text = ANY ((ARRAY['IN_PROGRESS'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'RECALLED'::character varying])::text[])))
-- `ck_approval_target` CHECK ((((expense_id IS NULL) AND ((kind)::text = 'PO'::text) AND (order_id IS NOT NULL) AND (request_id IS NULL)) OR ((expense_id IS NULL) AND ((kind)::text = 'PR'::text) AND (order_id IS NULL) AND (request_id IS NOT NULL)) OR ((expense_id IS NOT NULL) AND ((kind)::text = 'EX'::text) AND (order_id IS NULL) AND (request_id IS NULL))))
+- `ck_approval_target` CHECK (((((kind)::text = 'PO'::text) AND (order_id IS NOT NULL)) OR (((kind)::text = 'PR'::text) AND (request_id IS NOT NULL)) OR ((expense_id IS NOT NULL) AND ((kind)::text = 'EX'::text)) OR (((kind)::text = 'OT'::text) AND (overtime_id IS NOT NULL))))
 - `approval_approvaldoc_created_by_id_f1b59d73_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 - `approval_approvaldoc_drafter_id_d0edc2a7_fk_accounts_user_id` FOREIGN KEY (drafter_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 - `approval_approvaldoc_expense_id_acb36422_fk_finance_expense_id` FOREIGN KEY (expense_id) REFERENCES finance_expense(id) DEFERRABLE INITIALLY DEFERRED
 - `approval_approvaldoc_order_id_71c3ee46_fk_purchase_` FOREIGN KEY (order_id) REFERENCES purchase_purchaseorder(id) DEFERRABLE INITIALLY DEFERRED
+- `approval_approvaldoc_overtime_id_c5419fe8_fk_hr_overti` FOREIGN KEY (overtime_id) REFERENCES hr_overtimerequest(id) DEFERRABLE INITIALLY DEFERRED
 - `approval_approvaldoc_request_id_e4eaba63_fk_purchase_` FOREIGN KEY (request_id) REFERENCES purchase_purchaserequest(id) DEFERRABLE INITIALLY DEFERRED
 - `approval_approvaldoc_updated_by_id_8284f6e6_fk_accounts_user_id` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 
@@ -1044,9 +1047,11 @@
 - `approval_approvaldoc_drafter_id_d0edc2a7` btree (drafter_id)
 - `approval_approvaldoc_expense_id_acb36422` btree (expense_id)
 - `approval_approvaldoc_order_id_71c3ee46` btree (order_id)
+- `approval_approvaldoc_overtime_id_c5419fe8` btree (overtime_id)
 - `approval_approvaldoc_request_id_e4eaba63` btree (request_id)
 - `approval_approvaldoc_updated_by_id_8284f6e6` btree (updated_by_id)
 - `uq_one_open_approval_per_ex` btree (expense_id) WHERE ((status)::text = 'IN_PROGRESS'::text)
+- `uq_one_open_approval_per_ot` btree (overtime_id) WHERE ((status)::text = 'IN_PROGRESS'::text)
 - `uq_one_open_approval_per_po` btree (order_id) WHERE ((status)::text = 'IN_PROGRESS'::text)
 - `uq_one_open_approval_per_pr` btree (request_id) WHERE ((status)::text = 'IN_PROGRESS'::text)
 
@@ -1474,6 +1479,40 @@
 
 ## 인사·근태
 
+### hr_dailyattendance
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| work_date | date | 아니오 |  |
+| is_workday | boolean | 아니오 |  |
+| first_in | timestamp with time zone | 예 |  |
+| last_out | timestamp with time zone | 예 |  |
+| regular | integer | 아니오 |  |
+| short | integer | 아니오 |  |
+| overtime | integer | 아니오 |  |
+| night | integer | 아니오 |  |
+| holiday | integer | 아니오 |  |
+| holiday_over8 | integer | 아니오 |  |
+| computed_at | timestamp with time zone | 아니오 |  |
+| employee_id | bigint | 아니오 |  |
+
+제약:
+
+- `ck_daily_regular` CHECK ((regular <= 480))
+- `hr_dailyattendance_holiday_check` CHECK ((holiday >= 0))
+- `hr_dailyattendance_holiday_over8_check` CHECK ((holiday_over8 >= 0))
+- `hr_dailyattendance_night_check` CHECK ((night >= 0))
+- `hr_dailyattendance_overtime_check` CHECK ((overtime >= 0))
+- `hr_dailyattendance_regular_check` CHECK ((regular >= 0))
+- `hr_dailyattendance_short_check` CHECK ((short >= 0))
+- `hr_dailyattendance_employee_id_f0e5fb9c_fk_hr_employee_id` FOREIGN KEY (employee_id) REFERENCES hr_employee(id) DEFERRABLE INITIALLY DEFERRED
+- `uq_daily_attendance` UNIQUE (employee_id, work_date)
+
+인덱스:
+
+- `hr_dailyattendance_employee_id_f0e5fb9c` btree (employee_id)
+
 ### hr_deptassignment
 
 | 컬럼 | 자료형 | NULL | 기본값 |
@@ -1575,6 +1614,65 @@
 - `hr_leaveofabsence_created_by_id_1a409591` btree (created_by_id)
 - `hr_leaveofabsence_employee_id_82835396` btree (employee_id)
 - `hr_leaveofabsence_updated_by_id_607ad2f0` btree (updated_by_id)
+
+### hr_overtimerequest
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| created_at | timestamp with time zone | 아니오 |  |
+| updated_at | timestamp with time zone | 아니오 |  |
+| doc_no | character varying(20) | 아니오 |  |
+| work_date | date | 아니오 |  |
+| start | timestamp with time zone | 아니오 |  |
+| end | timestamp with time zone | 아니오 |  |
+| reason | character varying(200) | 아니오 |  |
+| status | character varying(10) | 아니오 | 'DRAFT'::character varying |
+| created_by_id | bigint | 예 |  |
+| employee_id | bigint | 아니오 |  |
+| updated_by_id | bigint | 예 |  |
+
+제약:
+
+- `ck_ot_status` CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'SUBMITTED'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'CANCELED'::character varying])::text[])))
+- `ck_ot_time` CHECK (("end" > start))
+- `hr_overtimerequest_created_by_id_5c610fa6_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `hr_overtimerequest_employee_id_ea1603d8_fk_hr_employee_id` FOREIGN KEY (employee_id) REFERENCES hr_employee(id) DEFERRABLE INITIALLY DEFERRED
+- `hr_overtimerequest_updated_by_id_687de7ab_fk_accounts_user_id` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `hr_overtimerequest_doc_no_key` UNIQUE (doc_no)
+
+인덱스:
+
+- `hr_overtimerequest_created_by_id_5c610fa6` btree (created_by_id)
+- `hr_overtimerequest_doc_no_c0eb5c95_like` btree (doc_no varchar_pattern_ops)
+- `hr_overtimerequest_employee_id_ea1603d8` btree (employee_id)
+- `hr_overtimerequest_updated_by_id_687de7ab` btree (updated_by_id)
+
+### hr_punch
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| at | timestamp with time zone | 아니오 |  |
+| kind | character varying(3) | 아니오 |  |
+| source | character varying(6) | 아니오 | 'DEVICE'::character varying |
+| reason | character varying(100) | 아니오 |  |
+| created_at | timestamp with time zone | 아니오 |  |
+| created_by_id | bigint | 예 |  |
+| employee_id | bigint | 아니오 |  |
+
+제약:
+
+- `ck_punch_kind` CHECK (((kind)::text = ANY ((ARRAY['IN'::character varying, 'OUT'::character varying])::text[])))
+- `ck_punch_manual_reason` CHECK ((((source)::text = 'DEVICE'::text) OR (((source)::text = 'MANUAL'::text) AND (NOT ((reason)::text = ''::text)))))
+- `hr_punch_created_by_id_36e031d7_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `hr_punch_employee_id_5415ea05_fk_hr_employee_id` FOREIGN KEY (employee_id) REFERENCES hr_employee(id) DEFERRABLE INITIALLY DEFERRED
+
+인덱스:
+
+- `hr_punch_created_by_id_36e031d7` btree (created_by_id)
+- `hr_punch_employee_id_5415ea05` btree (employee_id)
+- `ix_punch_emp_at` btree (employee_id, at)
 
 ### hr_workschedule
 
