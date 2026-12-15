@@ -180,7 +180,7 @@ def _refresh(emp, day):
 
 
 def check_before_close(yyyymm):
-    """근태 마감 직전: 재직자의 근무일이 모두 계산돼 있어야 하고, 계산된 날은 원기록에서 다시 계산한다."""
+    """근태 마감 직전: 재직자의 근무일이 모두 계산돼 있어야 하고, 계산된 날과 승인된 초과 근무가 있는 날은 원기록에서 다시 계산한다."""
     y, m = int(yyyymm[:4]), int(yyyymm[4:])
     first = dt.date(y, m, 1)
     last = (first + dt.timedelta(31)).replace(day=1) - dt.timedelta(1)
@@ -190,7 +190,9 @@ def check_before_close(yyyymm):
         missing = [d for d in hs.workdays(emp, first, last) if d not in have]
         if missing:
             raise BusinessError(f'{emp.name} {missing[0]} 근태가 계산되지 않았습니다. 계산한 뒤 마감하세요.')
-        for d in have:
+        # 휴일은 저장된 줄이 없을 수 있다. 승인된 휴일 근무가 빠진 채 마감되지 않게 함께 계산한다
+        asked = OvertimeRequest.objects.filter(employee=emp, status='APPROVED', work_date__range=(first, last))
+        for d in sorted({*have, *asked.values_list('work_date', flat=True)}):
             compute_day(emp, d)
 
 

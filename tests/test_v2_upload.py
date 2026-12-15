@@ -6,6 +6,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import TestCase, TransactionTestCase
@@ -55,6 +56,10 @@ class UploadTest(TestCase):
         DataScope.objects.update_or_create(user=self.u, defaults={'scope': 'DEPT'})
         WarehouseAccess.objects.create(user=self.u, warehouse=Warehouse.objects.create(code='W2', name='둘째 창고'))
         self.assertIn('맡지 않은 창고', self.errors(GOOD[0])[2])
+        other = up.start_upload('남의.xlsx', xlsx(GOOD), DAY, self.f['u2'])          # 남이 올린 다른 창고의 자료는 볼 수 없다
+        self.u.user_permissions.add(*Permission.objects.filter(codename__in=['add_stockopening', 'add_partneropeningbalance']))
+        self.client.force_login(self.u)
+        self.assertEqual(self.client.get(f'/opening/{other.pk}/').status_code, 404)
 
     def test_preview_then_confirm(self):
         b = self.start(GOOD)

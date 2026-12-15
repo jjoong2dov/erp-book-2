@@ -102,7 +102,11 @@ class AutoJournalTest(TestCase):
                          [('907', 0, 900), ('959', 900, 0)])
 
     def test_open_books_refuses_stock_moves_after_start(self):
+        opening = JournalEntry.objects.get(source_type='OPENING')
         BookSetup.objects.all().delete()
+        with self.assertRaisesMessage(BusinessError, '확정한 분개가 남아'):
+            acc.open_books(START, 1_000_000, self.f['u1'])
+        acc.reverse_entry(opening.pk, START, self.f['u1'])
         ds.adjust(self.f['wh'], START, 'BROKEN', [(self.f['pen'], -1, None)], self.f['u1'])
         with self.assertRaisesMessage(BusinessError, '전환일 이후'):
             acc.open_books(START, 1_000_000, self.f['u1'])

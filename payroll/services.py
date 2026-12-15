@@ -102,8 +102,8 @@ def _check_attendance(emp, first, last):
 
 
 def _check_pay(emp, first, last):
-    """통상임금 항목(기본급)이 없는 날이 있으면 멈춘다. 그냥 두면 그날 치가 조용히 빠진 급여가 나간다."""
-    spans = list(EmployeePay.objects.filter(employee=emp, item__ordinary=True).values_list('period', flat=True))
+    """기본급이 없는 날이 있으면 멈춘다. 그냥 두면 그날 치가 조용히 빠진 급여가 나간다."""
+    spans = list(EmployeePay.objects.filter(employee=emp, item__code='BASE').values_list('period', flat=True))
     missing = [d for d in _paid_days(emp, first, last) if not any(d in p for p in spans)]
     if missing:
         raise BusinessError(f'{emp.name} {missing[0]} 에 쓸 기본급이 없습니다. 고정 항목의 시작일을 확인하세요.')

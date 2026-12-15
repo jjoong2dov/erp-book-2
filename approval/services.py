@@ -179,7 +179,7 @@ def submit_auto(kind_code, target_id, user, cc=(), comment=''):
     나중에 규칙이나 부서장이 바뀌어도 이미 올린 문서의 결재선은 그대로다."""
     k = kind_of(kind_code)
     rule, approvers = resolve_line(kind_code, k.get(target_id), user)
-    doc = submit_doc(kind_code, target_id, approvers, user, f'[{rule.name}] {comment}'.strip())
+    doc = submit_doc(kind_code, target_id, approvers, user, f'[규칙 {rule.pk}: {rule.name}] {comment}'.strip())
     for u in cc:
         ApprovalCC.objects.get_or_create(doc=doc, user=u)
     return doc

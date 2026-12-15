@@ -4,14 +4,17 @@ from urllib.parse import quote
 
 from django.contrib import messages
 from django.contrib.auth.decorators import permission_required
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
+
+from masters.models import Warehouse
 
 from . import upload as up
 from .excel import xlsx_response
 from .models import UploadBatch
 from .services import BusinessError
-from .web import guarded
+from .web import guarded, wh_scoped
 
 both = permission_required(['inventory.add_stockopening', 'finance.add_partneropeningbalance'], raise_exception=True)
 
@@ -33,10 +36,21 @@ def opening_upload(request):
     return render(request, 'erp/upload_form.html', dict(rows=UploadBatch.objects.order_by('-pk')[:20], headers=up.HEADERS))
 
 
+def _batch(request, pk):
+    """남이 올린 파일에 내가 맡지 않은 창고가 들어 있으면 없는 것으로 답한다."""
+    b = get_object_or_404(UploadBatch, pk=pk)
+    if b.created_by_id != request.user.pk:
+        mine = set(wh_scoped(Warehouse.objects.all(), request.user, '').values_list('code', flat=True))
+        known = set(Warehouse.objects.values_list('code', flat=True))
+        if {r['cells'][2] for r in b.rows} & known - mine:
+            raise Http404
+    return b
+
+
 @guarded('inventory.add_stockopening')
 @both
 def opening_preview(request, pk):
-    b = get_object_or_404(UploadBatch, pk=pk)
+    b = _batch(request, pk)
     live = b.status == 'PREVIEW'
     checked = up.validate(b.rows, request.user) if live else [dict(r, errors=[]) for r in b.rows]      # 확정 뒤에는 읽은 그대로
     return render(request, 'erp/upload_preview.html',
@@ -47,7 +61,7 @@ def opening_preview(request, pk):
 @guarded('inventory.add_stockopening')
 @both
 def opening_confirm(request, pk):
-    b = get_object_or_404(UploadBatch, pk=pk)
+    b = _batch(request, pk)
     try:
         up.confirm_upload(b.pk, request.user)
         messages.success(request, '기초잔액을 모두 넣었습니다.')

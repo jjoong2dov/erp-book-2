@@ -98,3 +98,9 @@ class ReturnsTest(FlowMixin, TestCase):
             sl.refresh_from_db()
         self.assertEqual(sum(v.vat for v in TradeVoucher.objects.filter(kind='SALES')), 0)
         self.assertEqual(partner_balance(self.f['seller'])['receivable'], 0)
+
+    def test_free_item_can_be_returned(self):
+        po = self.buy(3, 0)                                   # 무상으로 받은 것도 돌려보낼 수 있다
+        d = ds.create_purchase_return(self.f['buyer'], self.f['wh'], D, [(po.receipts.get().lines.get(), 3)], '오배송', self.f['u1'])
+        ds.confirm_return(d.pk, self.f['u1'])
+        self.assertEqual(self.bal().qty, 0)

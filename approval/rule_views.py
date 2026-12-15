@@ -24,10 +24,10 @@ def _money(a, b):
 
 @guarded('approval.view_approvalrule')
 def rule_list(request):
-    rows = [[(r.name, reverse('rule_detail', args=[r.pk])), KINDS[r.kind].name, _money(r.min_amount, r.max_amount),
+    rows = [[r.pk, (r.name, reverse('rule_detail', args=[r.pk])), KINDS[r.kind].name, _money(r.min_amount, r.max_amount),
              ' → '.join(str(s.user) if s.user else s.get_who_display() for s in r.steps.select_related('user')), r.is_active]
             for r in ApprovalRule.objects.order_by('-is_active', 'kind', 'min_amount')]
-    return show_list(request, '결재선 규칙', ['이름', '문서', '금액', '결재 순서', '사용'], rows,
+    return show_list(request, '결재선 규칙', ['번호', '이름', '문서', '금액', '결재 순서', '사용'], rows,
                      new=('새 규칙', reverse('rule_new')) if request.user.has_perm('approval.add_approvalrule') else None,
                      links=[('결재자 바꾸기', reverse('approver_change'))] if request.user.has_perm('approval.change_approvalline') else [])
 

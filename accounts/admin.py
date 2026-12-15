@@ -19,7 +19,7 @@ class ErpUserAdmin(UserAdmin):
         for u in queryset:
             try:
                 emp = getattr(u, 'employee', None)           # 2권 5장: 직원 기록(급여 대상)도 함께 끝낸다
-                if emp is not None and emp.retire_date is None:
+                if emp is not None and (emp.retire_date is None or emp.retire_date > dt.date.today()):
                     from hr.services import retire_employee
                     waiting = retire_employee(emp, dt.date.today(), request.user)
                 else:

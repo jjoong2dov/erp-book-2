@@ -63,7 +63,8 @@ class ApprovalRuleTest(TestCase):
 
     def test_rule_name_stays_in_history(self):
         doc = ap.submit_auto('PO', self.po(100).pk, self.u['kim'], comment='급합니다')
-        self.assertEqual(doc.history.first().comment, '[50만 원 미만 팀장 전결] 급합니다')
+        no = ApprovalRule.objects.get(min_amount=0).pk
+        self.assertEqual(doc.history.first().comment, f'[규칙 {no}: 50만 원 미만 팀장 전결] 급합니다')
 
     def test_overlapping_rule_rejected(self):
         with self.assertRaisesMessage(BusinessError, '겹칩니다'):

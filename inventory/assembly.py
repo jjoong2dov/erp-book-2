@@ -19,7 +19,11 @@ from .services import ensure_not_counting, lock_balances, stock_in, stock_out
 def save_bom(product, lines, user):
     """새 버전을 만들고 이전 버전은 닫는다. lines: [(자재 품목, 완성품 1개에 드는 수량)]"""
     from masters.models import Item
-    product = Item.objects.select_for_update().get(pk=product.pk)      # 같은 제품의 버전 번호를 줄 세운다
+    # 제품과 자재를 번호 순서로 잠그고 재고 종류를 다시 읽는다: 같은 제품의 버전 번호를 줄 세우고,
+    # 저장하는 사이 다른 사람이 자재의 종류를 제품으로 바꾸는 일을 막는다
+    now = {i.pk: i for i in Item.objects.select_for_update().filter(
+        pk__in=[product.pk, *(c.pk for c, _ in lines)]).order_by('pk')}
+    product, lines = now[product.pk], [(now[c.pk], q) for c, q in lines]
     if product.stock_type != 'PRODUCT':
         raise BusinessError(f'{product} 은(는) 제품이 아닙니다. 품목의 재고 종류를 먼저 정하세요.')
     if not lines:

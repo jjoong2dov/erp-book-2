@@ -112,7 +112,7 @@ def retire_employee(emp, last_day, by, today=None):
     마지막 근무일이 아직 안 왔으면 계정은 그대로 두고, 그다음 날 apply_hr_dates 가 막는다."""
     from accounts.services import retire
     e = _lock(emp)
-    if e.retire_date:
+    if e.retire_date and last_day >= e.retire_date:       # 예약한 퇴사를 앞당기는 것은 된다
         raise BusinessError('이미 퇴사 처리된 직원입니다.')
     if last_day < e.hire_date:
         raise BusinessError('퇴사일이 입사일보다 앞입니다.')

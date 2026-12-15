@@ -11,7 +11,7 @@ from common.services import BusinessError
 from finance import services as fs
 from hr import attendance as at
 from hr import services as hs
-from hr.models import Holiday, Punch, WorkSchedule
+from hr.models import DailyAttendance, Holiday, Punch, WorkSchedule
 
 
 def t(m, d, hh, mm=0):
@@ -82,7 +82,12 @@ class AttendanceTest(TestCase):
         with self.assertRaisesMessage(BusinessError, '근태가 계산되지 않았습니다'):     # 빠진 근무일이 있으면 마감하지 않는다
             fs.close_period('202703', self.admin, kind='ATTEND')
         at.compute_month(self.e, '202703')
+        DailyAttendance.objects.filter(is_workday=False).delete()
+        self.ot(3, 7, t(3, 7, 9), t(3, 7, 18))                                       # 일요일 근무: 저장된 줄이 없어도
+        at.punch(self.e, t(3, 7, 9), 'IN')
+        at.punch(self.e, t(3, 7, 18), 'OUT')
         fs.close_period('202703', self.admin, kind='ATTEND')
+        self.assertEqual(at.month_summary(self.e, '202703')['holiday'], 480)          # 마감할 때 계산된다
         with self.assertRaisesMessage(BusinessError, '마감된 기간'):
             at.compute_day(self.e, dt.date(2027, 3, 2))
         with self.assertRaisesMessage(BusinessError, '마감된 기간'):

@@ -38,9 +38,9 @@ def create_entry(day, lines, user, source_type='MANUAL', source_id=None, memo=''
     for code, debit, credit, *_ in lines:
         if not ((debit > 0 and credit == 0) or (debit == 0 and credit > 0)):
             raise BusinessError(f'{code}: 한 줄은 차변이나 대변 한쪽에만 금액을 적습니다.')
-    _after_start(day)
     if post:
         ensure_period_open(day, 'BOOKS')   # 13장: 회계 마감 기준
+    _after_start(day)                      # 잠금을 잡은 뒤에 본다(회계 전환과 겹쳐도 시작일을 놓치지 않게)
     e = JournalEntry.objects.create(doc_no=next_doc_no('JE', day), entry_date=day, source_type=source_type,
                                     source_id=source_id, memo=memo, created_by=user, updated_by=user)
     for code, debit, credit, partner, lmemo in lines:
@@ -123,6 +123,9 @@ def open_books(start_date, cash, user, capital=0, payable=None, withheld=None):
         cur.execute('LOCK TABLE finance_periodclose IN SHARE ROW EXCLUSIVE MODE')
     if BookSetup.objects.exists():
         raise BusinessError('이미 기초잔액을 만들었습니다. 고치려면 역분개 뒤 손으로 조정 분개를 하세요.')
+    if JournalLine.objects.filter(entry__status='POSTED').values('account').annotate(
+            b=Sum('debit') - Sum('credit')).exclude(b=0).exists():
+        raise BusinessError('전환 전에 확정한 분개가 남아 있습니다. 기초잔액과 겹치므로 먼저 역분개하세요.')
     if (TradeVoucher.objects.filter(voucher_date__gte=start_date).exists()
             or Payment.objects.filter(paid_date__gte=start_date).exists()
             or StockAdjustment.objects.filter(adjust_date__gte=start_date).exists()

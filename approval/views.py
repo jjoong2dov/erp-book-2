@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 
@@ -78,8 +79,10 @@ def _can_attach(doc, user):
 
 
 @login_required
+@transaction.atomic
 def attach_upload(request, pk):
-    doc = get_object_or_404(_visible(request.user), pk=pk)
+    get_object_or_404(_visible(request.user), pk=pk)
+    doc = ApprovalDoc.objects.select_for_update().get(pk=pk)      # 마지막 승인과 겹치면 끝난 뒤의 상태를 본다
     if not _can_attach(doc, request.user):
         raise PermissionDenied
     f = request.FILES.get('file')

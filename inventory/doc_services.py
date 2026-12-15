@@ -57,8 +57,11 @@ def _return_vat(d, lines, src, key):
         h = getattr(src[getattr(l, key)], head)
         now[h] = now.get(h, 0) + l.qty * l.price
     vat = 0
-    for h, amount in now.items():
-        v0 = TradeVoucher.objects.get(source_type=source, source_id=h)
+    # 같은 출고의 다른 줄을 동시에 반품하면 둘 다 '앞의 반품 없음'으로 본다 → 원래 전표로 줄을 세운 뒤에 센다
+    for v0 in TradeVoucher.objects.select_for_update().filter(source_type=source, source_id__in=now).order_by('pk'):
+        if v0.supply_amount == 0:
+            continue
+        h, amount = v0.source_id, now[v0.source_id]
         past = sum(x.qty * x.price for x in ReturnLine.objects.filter(
             **{f'{line_key}__{head}': h}, doc__status='CONFIRMED').exclude(doc=d))
         vat += v0.vat * (past + amount) // v0.supply_amount - v0.vat * past // v0.supply_amount

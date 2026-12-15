@@ -73,11 +73,20 @@ class EmployeeTest(TestCase):
         e = hs.hire('E002', '김영업', self.sales, day(1, 4), self.sch, self.admin, user=u)
         hs.retire_employee(e, day(6, 30), self.admin, today=day(6, 10))
         active = lambda: User.objects.get(pk=u.pk).is_active
+        with self.assertRaisesMessage(BusinessError, '이미 퇴사'):
+            hs.retire_employee(e, day(7, 31), self.admin, today=day(6, 10))
         self.assertTrue(active())                                       # 마지막 근무일까지는 로그인할 수 있다
         self.assertEqual(hs.apply_dates(day(6, 30)), (0, []))
         self.assertEqual(hs.apply_dates(day(7, 1)), (0, [e]))
         self.assertFalse(active())
         self.assertEqual(hs.apply_dates(day(7, 1)), (0, []))            # 여러 번 돌려도 같다
+
+    def test_reserved_retirement_can_move_earlier(self):
+        e = hs.hire('E002', '김영업', self.sales, day(1, 4), self.sch, self.admin)
+        hs.retire_employee(e, day(6, 30), self.admin, today=day(6, 1))
+        hs.retire_employee(e, day(6, 15), self.admin, today=day(6, 15))
+        e.refresh_from_db()
+        self.assertEqual((e.retire_date, hs.assignment_on(e, day(6, 16))), (day(6, 15), None))
 
     def test_hire_next_month_keeps_account_department(self):
         u = User.objects.create_user('kim', password='pw-12345678', department=self.sales)

@@ -124,6 +124,7 @@ class PayrollTest(TestCase):
     def test_missing_base_pay_stops(self):
         e = hs.hire('E009', '기본급 늦음', self.dept, dt.date(2027, 3, 2), self.sch, self.admin)
         ps.set_pay(e, 'BASE', 2_090_000, dt.date(2027, 3, 10))
+        ps.set_pay(e, 'POSITION', 100_000, dt.date(2027, 3, 2))               # 다른 수당이 있어도 기본급이 빠진 날은 잡는다
         self.month(e)
         with self.assertRaisesMessage(BusinessError, '2027-03-02 에 쓸 기본급이 없습니다'):
             ps.compute_employee(e, '202703')
