@@ -87,7 +87,7 @@ def close_list(request):
         if len(ym) != 6 or not ym.isdigit():
             messages.error(request, '마감할 달을 고르세요.')
         else:
-            fs.close_period(ym, request.user)
-            messages.success(request, f'{ym[:4]}-{ym[4:]} 을(를) 마감했습니다. 이 달까지의 거래는 더 확정할 수 없습니다.')
+            fs.close_period(ym, request.user, kind=request.POST.get('kind', 'TRADE'))
+            messages.success(request, f'{ym[:4]}-{ym[4:]} 을(를) 마감했습니다. 이 달까지는 더 바꿀 수 없습니다.')
         return redirect('close_list')
-    return render(request, 'erp/close_list.html', dict(rows=PeriodClose.objects.order_by('-yyyymm')))
+    return render(request, 'erp/close_list.html', dict(rows=PeriodClose.objects.order_by('-yyyymm', 'pk'), kinds=PeriodClose.KINDS))

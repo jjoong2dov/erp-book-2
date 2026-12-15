@@ -101,3 +101,33 @@ def on_payment(p, user, expense_account=None):
     else:
         lines = [('251', p.amount, 0, p.partner, '외상 매입 지급'), ('103', 0, p.amount, None, '지급')]
     return _post('PAYMENT', p.pk, p.paid_date, lines, user, f'결제 {p.doc_no}', plug='103')
+
+
+# ---- 2권 17장: 급여 ----
+
+def _side(code, amount, memo):
+    """비용·자산 쪽(차변)이 양수. 음수면 반대편에 적는다(연말정산 환급, 정정 급여의 감소분)."""
+    return (code, amount, 0, None, memo) if amount >= 0 else (code, 0, -amount, None, memo)
+
+
+def on_payroll(run, day, user):
+    """급여 확정: 비용은 일한 달에. 직원 공제는 예수금, 줄 돈과 회사 부담 보험료는 미지급금."""
+    if not _on(day):
+        return None
+    by = {c: a for c, a in run.lines.values_list('item__code').annotate(a=Sum('amount')).order_by()}
+    kind = {k: a for k, a in run.lines.values_list('item__kind').annotate(a=Sum('amount')).order_by()}
+    earn, deduct, firm = kind.get('EARN', 0), kind.get('DEDUCT', 0), kind.get('FIRM', 0)
+    nps = by.get('F_NPS', 0)
+    lines = [_side('801', earn, '급여'), _side('817', nps, '국민연금 회사 부담'),
+             _side('811', firm - nps, '건강·장기요양·고용보험 회사 부담'),
+             _side('254', -deduct, '직원 공제'), _side('253', -(earn - deduct), '줄 급여'),
+             _side('253', -firm, '회사 부담 보험료')]
+    lines = [l for l in lines if l[1] or l[2]]
+    return create_entry(day, lines, user, source_type='PAYROLL', source_id=run.pk, memo=f'급여 {run.yyyymm}')
+
+
+def on_payout(p, user):
+    if not _on(p.paid_date):
+        return None
+    return create_entry(p.paid_date, [('253', p.amount, 0, None, '급여 지급'), ('103', 0, p.amount, None, '급여 지급')],
+                        user, source_type='PAYOUT', source_id=p.pk, memo=f'급여 지급 {p.run.yyyymm}')

@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% load erp %}
+{% block content %}
+<h4>임금명세서 {{ run.yyyymm|slice:":4" }}-{{ run.yyyymm|slice:"4:" }}{% if run.kind == 'CORRECTION' %} (정정){% endif %}</h4>
+<p>{{ employee.name }} (사원번호 {{ employee.emp_no }}) · 지급일 {{ run.pay_date|date:'Y-m-d' }}</p>
+{% if hours %}<p class="small">{% for n, h in hours %}{{ n }} {{ h|floatformat:'-2' }}시간{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+<table class="table table-sm"><thead><tr><th>항목</th><th class="text-end">금액</th><th>계산 방법</th></tr></thead><tbody>
+{% for l in earn %}<tr><td>{{ l.item.name }}</td><td class="text-end">{{ l.amount|won }}</td><td class="small">{{ l.basis }}</td></tr>{% endfor %}
+<tr class="table-light"><th>임금 총액</th><th class="text-end">{{ gross|won }}</th><td></td></tr>
+{% for l in deduct %}<tr><td>{{ l.item.name }} (공제)</td><td class="text-end">{{ l.amount|won }}</td><td class="small">{{ l.basis }}</td></tr>{% endfor %}
+<tr class="table-light"><th>공제 총액</th><th class="text-end">{{ deducted|won }}</th><td></td></tr>
+<tr class="table-primary"><th>실제 지급액</th><th class="text-end">{{ net|won }}</th><td></td></tr>
+</tbody></table>
+{% endblock %}

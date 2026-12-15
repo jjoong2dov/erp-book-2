@@ -9,6 +9,7 @@ from finance import views as fv
 from inventory import doc_views as dv
 from inventory import views as iv
 from masters import views as mv
+from payroll import views as yv
 from purchase import views as pv
 from sales import views as sv
 
@@ -65,6 +66,8 @@ urlpatterns = [
     path('vouchers/', fv.voucher_list, name='voucher_list'),
     path('balances/', fv.balance_list, name='balance_list'),
     path('close/', fv.close_list, name='close_list'),
+    path('payslips/', yv.payslip_list, name='payslip_list'),
+    path('payslips/<int:pk>/', yv.payslip, name='payslip'),
     path('payments/new/', fv.payment_new, name='payment_new'),
     path('payments/<int:pk>/', fv.payment_detail, name='payment_detail'),
 ]

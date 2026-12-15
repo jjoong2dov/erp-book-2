@@ -90,6 +90,8 @@ def partner_balance(partner):
 def close_period(yyyymm, user, kind='TRADE'):
     """월 마감. INSERT 는 진행 중인 확정(SHARE 잠금)이 모두 끝날 때까지 기다린다.
     2권 13장: kind 별로. 앞 단계가 마감되어야 다음 단계를 마감한다(BEFORE 표)."""
+    if kind not in dict(PeriodClose.KINDS):
+        raise BusinessError('마감 종류가 올바르지 않습니다.')
     if not re.fullmatch(r'[0-9]{6}', yyyymm) or int(yyyymm[:4]) < 1 or not 1 <= int(yyyymm[4:]) <= 12:
         raise BusinessError('마감할 달이 올바르지 않습니다.')
     # 마감끼리도 줄을 세운다. 이 잠금은 자기 자신과, 확정 쪽의 SHARE 잠금과 모두 부딪친다.
@@ -100,6 +102,9 @@ def close_period(yyyymm, user, kind='TRADE'):
     for need in CLOSE_BEFORE.get(kind, []):
         if not PeriodClose.objects.filter(kind=need, yyyymm=yyyymm).exists():
             raise BusinessError(f'{dict(PeriodClose.KINDS)[need]} 마감을 먼저 하세요.')
+    if kind == 'PAYROLL':
+        from payroll.confirm import check_before_close as check_payroll
+        check_payroll(yyyymm)
     if kind == 'BOOKS':
         from accounting.reports import check_before_close
         check_before_close(yyyymm)
