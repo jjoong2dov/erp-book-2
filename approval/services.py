@@ -50,6 +50,8 @@ def _acting_for(line, user):
     """user 가 이 줄을 처리할 수 있나. 본인이면 '', 대결이면 '[대결] ', 아니면 오류."""
     if line.approver_id == user.pk:
         return ''
+    if line.doc.drafter_id == user.pk:      # 팀장이 팀원에게 맡긴 동안, 그 팀원이 올린 문서
+        raise BusinessError('자기가 올린 문서는 대신 결재할 수 없습니다.')
     if Delegation.objects.filter(owner_id=line.approver_id, delegate=user,
                                  period__contains=timezone.localdate()).exists():
         return '[대결] '
@@ -117,10 +119,14 @@ def inbox(user):
     owners = owners_for(user)
     return [l.doc for l in ApprovalLine.objects.select_related('doc').filter(
         approver_id__in=[user.pk] + owners, status='WAITING', doc__status='IN_PROGRESS').order_by('doc_id')
-        if l.doc.current_step == l.step]
+        if l.doc.current_step == l.step and l.doc.drafter_id != user.pk]
 
 
 # ---- 2권 7장: 결재선 규칙 ----
+
+def has_rules(kind_code):
+    return ApprovalRule.objects.filter(kind=kind_code, is_active=True).exists()
+
 
 def rule_for(kind_code, amount):
     rules = [r for r in ApprovalRule.objects.filter(kind=kind_code, is_active=True)

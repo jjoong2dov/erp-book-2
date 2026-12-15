@@ -37,7 +37,7 @@ def _facts(doc):
 @login_required
 def detail(request, pk):
     doc = get_object_or_404(_visible(request.user), pk=pk)
-    my_turn = (doc.status == 'IN_PROGRESS' and
+    my_turn = (doc.status == 'IN_PROGRESS' and doc.drafter_id != request.user.pk and
                doc.lines.filter(step=doc.current_step, approver__in=[request.user.pk, *ap.owners_for(request.user)]).exists())
     return render(request, 'erp/approval_detail.html', dict(
         doc=doc, po=doc.order, facts=_facts(doc), lines=doc.lines.select_related('approver', 'acted_by'),

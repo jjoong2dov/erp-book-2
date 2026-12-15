@@ -17,6 +17,7 @@ from inventory.doc_services import adjust
 from inventory.models import AssemblyOrder, StockTransfer
 from masters.models import Item, Partner, Warehouse
 from payroll.models import PayrollRun
+from purchase import services as ps
 from purchase.models import PurchaseOrder, PurchaseRequest
 
 from .payroll_rates import test_profile, test_rates
@@ -139,6 +140,17 @@ class ScreenTest(TestCase):
         self.assertEqual(Holiday.objects.filter(day='2026-09-09').count(), 1)
 
     # ---- 7장 ----
+
+    def test_po_line_by_rule(self):
+        po = ps.create_order(self.v1, dt.date(2026, 3, 2), [(self.item, 10, 500)], self.u['kim'])
+        self.go('kim')
+        self.assertContains(self.client.get(reverse('po_detail', args=[po.pk])), '1번 결재자')    # 규칙 없음: 1권처럼 고른다
+        self.go('seo')
+        self.post('rule_new', kind='PO', name='발주 전부', min_amount=0, who1='TEAM_HEAD', who2='', who3='')
+        self.go('kim')
+        self.assertNotContains(self.client.get(reverse('po_detail', args=[po.pk])), '1번 결재자')
+        self.post('po_submit', po.pk, ok='결재를 올렸습니다', approver=self.u['park'].pk)       # 몰래 보낸 결재자는 무시
+        self.assertEqual(ApprovalDoc.objects.latest('id').lines.get().approver, self.u['lee'])
 
     def test_rules_and_delegation(self):
         self.go('seo')

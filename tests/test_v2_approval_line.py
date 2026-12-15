@@ -86,6 +86,16 @@ class ApprovalRuleTest(TestCase):
         line = doc.lines.get()
         self.assertEqual((line.approver, line.acted_by, line.comment[:4]), (self.u['lee'], self.u['jung'], '[대결]'))
 
+    def test_delegate_cannot_approve_own_document(self):
+        today = timezone.localdate()
+        Delegation.objects.create(owner=self.u['lee'], delegate=self.u['kim'],
+                                  period=DateRange(today, today + dt.timedelta(days=3)))
+        doc = ap.submit_auto('PO', self.po(100).pk, self.u['kim'])
+        self.assertNotIn(doc, ap.inbox(self.u['kim']))
+        with self.assertRaisesMessage(BusinessError, '자기가 올린 문서'):
+            ap.approve(doc.pk, self.u['kim'])
+        ap.approve(doc.pk, self.u['lee'])            # 맡긴 본인은 그대로 결재할 수 있다
+
     def test_delegation_period_overlap_blocked(self):
         today = timezone.localdate()
         Delegation.objects.create(owner=self.u['lee'], delegate=self.u['jung'], period=DateRange(today, today + dt.timedelta(5)))

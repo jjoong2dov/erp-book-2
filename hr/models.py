@@ -2,7 +2,7 @@
 
 직원(Employee)과 로그인 계정(User)은 다르다. 물류 직원처럼 로그인하지 않는 사람도 근태·급여 대상이고,
 퇴사한 사람의 계정은 막아도 직원 기록(입사일·급여 이력)은 남아야 한다.
-주민등록번호는 저장하지 않는다(처리 근거가 있는 별도 업무에서 다룰 일, 15장 앞 상자 참고).
+주민등록번호는 저장하지 않는다(처리 근거가 있는 별도 업무에서 다룰 일, 책 5장 참고).
 """
 from django.contrib.postgres.constraints import ExclusionConstraint
 from django.contrib.postgres.fields import DateRangeField, RangeOperators
