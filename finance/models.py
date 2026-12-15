@@ -1,7 +1,7 @@
 from django.db import models
 from django.db.models import F, Q
 
-from common.models import Stamped
+from common.models import DeptStamped, Stamped
 
 
 class TradeVoucher(Stamped):
@@ -46,9 +46,14 @@ class Payment(Stamped):
     method_code = models.CharField(max_length=10, default='BANK', db_default='BANK')  # 공통 코드 PAY_METHOD
     allocated = models.BigIntegerField(default=0, db_default=0)
     memo = models.CharField(max_length=200, blank=True)
+    # 2권 8장: 거래 대금(TRADE)인가, 지출 결의로 나간 돈(EXPENSE)인가.
+    # 지출은 매입 전표에 맞추는 돈이 아니므로 거래처 잔액·선지급(10장) 계산에서 빠져야 한다.
+    purpose = models.CharField(max_length=8, default='TRADE', db_default='TRADE')
 
     class Meta:
         constraints = [
+            models.CheckConstraint(condition=Q(purpose='TRADE') | Q(purpose='EXPENSE', kind='OUT', allocated=0),
+                                   name='ck_payment_purpose'),
             models.CheckConstraint(condition=Q(amount__gt=0), name='ck_payment_amount'),
             models.CheckConstraint(condition=Q(allocated__gte=0) & Q(allocated__lte=F('amount')),
                                    name='ck_payment_allocated'),
@@ -81,3 +86,26 @@ class PeriodClose(models.Model):
     yyyymm = models.CharField(max_length=6, unique=True)
     closed_at = models.DateTimeField(auto_now_add=True)
     closed_by = models.ForeignKey('accounts.User', on_delete=models.PROTECT, related_name='+')
+
+
+class Expense(Stamped, DeptStamped):
+    """2권 8장: 지출 결의. 결재가 끝나면 재무팀이 지급한다(지급은 한 번만: payment 가 하나뿐)."""
+    DRAFT, SUBMITTED, APPROVED, REJECTED, PAID, CANCELED = 'DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'PAID', 'CANCELED'
+    STATUSES = [(DRAFT, '작성'), (SUBMITTED, '결재 중'), (APPROVED, '승인'), (REJECTED, '반려'),
+                (PAID, '지급 완료'), (CANCELED, '취소')]
+    doc_no = models.CharField(max_length=20, unique=True)
+    expense_date = models.DateField()
+    payee = models.ForeignKey('masters.Partner', on_delete=models.PROTECT, related_name='expenses')
+    title = models.CharField(max_length=100)
+    amount = models.BigIntegerField()
+    status = models.CharField(max_length=10, choices=STATUSES, default=DRAFT, db_default=DRAFT)
+    payment = models.OneToOneField(Payment, on_delete=models.PROTECT, null=True, blank=True, related_name='expense')
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name='ck_expense_amount'),
+            models.CheckConstraint(condition=Q(status__in=['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'PAID',
+                                                           'CANCELED']), name='ck_expense_status'),
+            models.CheckConstraint(condition=Q(status='PAID', payment__isnull=False) |
+                                   (~Q(status='PAID') & Q(payment__isnull=True)), name='ck_expense_paid'),
+        ]
