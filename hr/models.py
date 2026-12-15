@@ -82,3 +82,62 @@ class LeaveOfAbsence(Stamped):
         constraints = [ExclusionConstraint(name='ex_absence_period',
                                            expressions=[('employee', RangeOperators.EQUAL),
                                                         ('period', RangeOperators.OVERLAPS)])]
+
+
+# ---- 2권 14장: 근태 ----
+
+class Punch(models.Model):
+    """출퇴근 원기록. 기계(DEVICE)에서 오거나 사람이 사유를 적고 넣는다(MANUAL). 고치거나 지우지 않는다."""
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name='punches')
+    at = models.DateTimeField()
+    kind = models.CharField(max_length=3, choices=[('IN', '출근'), ('OUT', '퇴근')])
+    source = models.CharField(max_length=6, default='DEVICE', db_default='DEVICE')
+    reason = models.CharField(max_length=100, blank=True)
+    created_by = models.ForeignKey(User, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(kind__in=['IN', 'OUT']), name='ck_punch_kind'),
+            models.CheckConstraint(condition=Q(source='DEVICE') | (Q(source='MANUAL') & ~Q(reason='')),
+                                   name='ck_punch_manual_reason'),
+        ]
+        indexes = [models.Index(fields=['employee', 'at'], name='ix_punch_emp_at')]
+
+
+class OvertimeRequest(Stamped):
+    """초과 근무 신청. 결재가 끝난 시간만 연장·휴일 근로로 인정한다(인정 범위는 실제 출퇴근과 겹치는 부분)."""
+    DRAFT, SUBMITTED, APPROVED, REJECTED, CANCELED = 'DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELED'
+    STATUSES = [(DRAFT, '작성'), (SUBMITTED, '결재 중'), (APPROVED, '승인'), (REJECTED, '반려'), (CANCELED, '취소')]
+    doc_no = models.CharField(max_length=20, unique=True)
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name='overtime_requests')
+    work_date = models.DateField()
+    start = models.DateTimeField()
+    end = models.DateTimeField()
+    reason = models.CharField(max_length=200)
+    status = models.CharField(max_length=10, choices=STATUSES, default=DRAFT, db_default=DRAFT)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(end__gt=F('start')), name='ck_ot_time'),
+                       models.CheckConstraint(condition=Q(status__in=['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED',
+                                                                      'CANCELED']), name='ck_ot_status')]
+
+
+class DailyAttendance(models.Model):
+    """하루 근태 계산 결과(분). 원기록·신청에서 다시 계산할 수 있는 값이라, 근태 마감 전까지는 덮어쓴다."""
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name='days')
+    work_date = models.DateField()
+    is_workday = models.BooleanField()
+    first_in = models.DateTimeField(null=True, blank=True)
+    last_out = models.DateTimeField(null=True, blank=True)
+    regular = models.PositiveIntegerField(default=0)        # 소정 근로 인정(최대 480)
+    short = models.PositiveIntegerField(default=0)          # 지각·조퇴·결근으로 모자란 소정 근로
+    overtime = models.PositiveIntegerField(default=0)       # 연장(근무일, 승인된 시간)
+    night = models.PositiveIntegerField(default=0)          # 야간(22~06시, 인정된 근로 중)
+    holiday = models.PositiveIntegerField(default=0)        # 휴일 근로 8시간까지
+    holiday_over8 = models.PositiveIntegerField(default=0)  # 휴일 근로 8시간 넘는 부분
+    computed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['employee', 'work_date'], name='uq_daily_attendance'),
+                       models.CheckConstraint(condition=Q(regular__lte=480), name='ck_daily_regular')]

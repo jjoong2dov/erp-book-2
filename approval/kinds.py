@@ -24,3 +24,10 @@ def register_all():
                   title=lambda e: f'지출 결의 {e.doc_no} {e.title}',
                   submit=fs.submit_expense, approved=fs.approve_expense,
                   rejected=fs.reject_expense, recalled=fs.recall_expense, amount=lambda e: e.amount))
+    from hr import attendance as at
+    from hr.models import OvertimeRequest
+    register(Kind(code='OT', name='초과 근무', field='overtime',
+                  get=lambda pk: OvertimeRequest.objects.get(pk=pk),
+                  title=lambda o: f'초과 근무 {o.doc_no} {o.employee.name} {o.work_date}',
+                  submit=at.submit_ot, approved=at.approve_ot, rejected=at.reject_ot, recalled=at.recall_ot,
+                  amount=lambda o: 0))
