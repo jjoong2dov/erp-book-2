@@ -220,9 +220,11 @@
 | created_by_id | bigint | 예 |  |
 | updated_by_id | bigint | 예 |  |
 | category_id | bigint | 아니오 |  |
+| stock_type | character varying(8) | 아니오 | 'GOODS'::character varying |
 
 제약:
 
+- `ck_item_stock_type` CHECK (((stock_type)::text = ANY ((ARRAY['GOODS'::character varying, 'MATERIAL'::character varying, 'PRODUCT'::character varying])::text[])))
 - `masters_item_category_id_82f49192_fk_masters_itemcategory_id` FOREIGN KEY (category_id) REFERENCES masters_itemcategory(id) DEFERRABLE INITIALLY DEFERRED
 - `masters_item_created_by_id_6a7014b3_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
 - `masters_item_updated_by_id_1a1aaf6b_fk_accounts_user_id` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
@@ -369,6 +371,113 @@
 
 - `inventory_adjustmentline_adjustment_id_0c3a0f44` btree (adjustment_id)
 - `inventory_adjustmentline_item_id_8ed36e0d` btree (item_id)
+
+### inventory_assemblyline
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| qty | bigint | 아니오 |  |
+| unit_cost | numeric(18,4) | 아니오 |  |
+| amount | bigint | 아니오 |  |
+| component_id | bigint | 아니오 |  |
+| order_id | bigint | 아니오 |  |
+
+제약:
+
+- `ck_assembly_line_qty` CHECK ((qty > 0))
+- `inventory_assemblyli_order_id_78450545_fk_inventory` FOREIGN KEY (order_id) REFERENCES inventory_assemblyorder(id) DEFERRABLE INITIALLY DEFERRED
+- `inventory_assemblyline_component_id_e253e15c_fk_masters_item_id` FOREIGN KEY (component_id) REFERENCES masters_item(id) DEFERRABLE INITIALLY DEFERRED
+- `uq_assembly_component` UNIQUE (order_id, component_id)
+
+인덱스:
+
+- `inventory_assemblyline_component_id_e253e15c` btree (component_id)
+- `inventory_assemblyline_order_id_78450545` btree (order_id)
+
+### inventory_assemblyorder
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| created_at | timestamp with time zone | 아니오 |  |
+| updated_at | timestamp with time zone | 아니오 |  |
+| doc_no | character varying(20) | 아니오 |  |
+| qty | bigint | 아니오 |  |
+| work_date | date | 아니오 |  |
+| status | character varying(10) | 아니오 | 'DRAFT'::character varying |
+| amount | bigint | 아니오 | 0 |
+| created_by_id | bigint | 예 |  |
+| updated_by_id | bigint | 예 |  |
+| warehouse_id | bigint | 아니오 |  |
+| bom_id | bigint | 아니오 |  |
+
+제약:
+
+- `ck_assembly_qty` CHECK ((qty > 0))
+- `ck_assembly_status` CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'DONE'::character varying, 'CANCELED'::character varying])::text[])))
+- `inventory_assemblyor_created_by_id_1509a11c_fk_accounts_` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `inventory_assemblyor_updated_by_id_1fac3d53_fk_accounts_` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `inventory_assemblyor_warehouse_id_07360458_fk_masters_w` FOREIGN KEY (warehouse_id) REFERENCES masters_warehouse(id) DEFERRABLE INITIALLY DEFERRED
+- `inventory_assemblyorder_bom_id_99b4519f_fk_inventory_bom_id` FOREIGN KEY (bom_id) REFERENCES inventory_bom(id) DEFERRABLE INITIALLY DEFERRED
+- `inventory_assemblyorder_doc_no_key` UNIQUE (doc_no)
+
+인덱스:
+
+- `inventory_assemblyorder_bom_id_99b4519f` btree (bom_id)
+- `inventory_assemblyorder_created_by_id_1509a11c` btree (created_by_id)
+- `inventory_assemblyorder_doc_no_32250ab5_like` btree (doc_no varchar_pattern_ops)
+- `inventory_assemblyorder_updated_by_id_1fac3d53` btree (updated_by_id)
+- `inventory_assemblyorder_warehouse_id_07360458` btree (warehouse_id)
+
+### inventory_bom
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| created_at | timestamp with time zone | 아니오 |  |
+| updated_at | timestamp with time zone | 아니오 |  |
+| version | smallint | 아니오 |  |
+| is_active | boolean | 아니오 | true |
+| created_by_id | bigint | 예 |  |
+| product_id | bigint | 아니오 |  |
+| updated_by_id | bigint | 예 |  |
+
+제약:
+
+- `inventory_bom_version_check` CHECK ((version >= 0))
+- `inventory_bom_created_by_id_7b49dbc7_fk_accounts_user_id` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `inventory_bom_product_id_9bd92076_fk_masters_item_id` FOREIGN KEY (product_id) REFERENCES masters_item(id) DEFERRABLE INITIALLY DEFERRED
+- `inventory_bom_updated_by_id_9d0de61c_fk_accounts_user_id` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `uq_bom_version` UNIQUE (product_id, version)
+
+인덱스:
+
+- `inventory_bom_created_by_id_7b49dbc7` btree (created_by_id)
+- `inventory_bom_product_id_9bd92076` btree (product_id)
+- `inventory_bom_updated_by_id_9d0de61c` btree (updated_by_id)
+- `uq_bom_active` btree (product_id) WHERE is_active
+
+### inventory_bomline
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| qty | bigint | 아니오 |  |
+| bom_id | bigint | 아니오 |  |
+| component_id | bigint | 아니오 |  |
+
+제약:
+
+- `ck_bom_qty` CHECK ((qty > 0))
+- `inventory_bomline_bom_id_f9db4aa0_fk_inventory_bom_id` FOREIGN KEY (bom_id) REFERENCES inventory_bom(id) DEFERRABLE INITIALLY DEFERRED
+- `inventory_bomline_component_id_a968857f_fk_masters_item_id` FOREIGN KEY (component_id) REFERENCES masters_item(id) DEFERRABLE INITIALLY DEFERRED
+- `uq_bom_component` UNIQUE (bom_id, component_id)
+
+인덱스:
+
+- `inventory_bomline_bom_id_f9db4aa0` btree (bom_id)
+- `inventory_bomline_component_id_a968857f` btree (component_id)
 
 ### inventory_returndoc
 

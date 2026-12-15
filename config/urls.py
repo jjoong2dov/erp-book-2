@@ -152,4 +152,10 @@ urlpatterns = [
     path('payroll/<int:pk>/', rnv.payroll_detail, name='payroll_detail'),
     path('payroll/<int:pk>/person/<int:emp>/', rnv.payroll_person, name='payroll_person'),
     path('payroll/<int:pk>/<str:action>/', rnv.payroll_act, name='payroll_act'),
+    path('boms/', mvv.bom_list, name='bom_list'),                                          # 18장
+    path('boms/new/', mvv.bom_new, name='bom_new'),
+    path('assemblies/', mvv.assembly_list, name='assembly_list'),
+    path('assemblies/new/', mvv.assembly_new, name='assembly_new'),
+    path('assemblies/<int:pk>/', mvv.assembly_detail, name='assembly_detail'),
+    path('assemblies/<int:pk>/<str:action>/', mvv.assembly_act, name='assembly_act'),
 ]

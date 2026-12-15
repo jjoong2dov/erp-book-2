@@ -117,7 +117,7 @@ def open_books(start_date, cash, user, capital=0, payable=None, withheld=None):
     전환일 기준 잔액을 정확히 만들 수 없다 → 그런 거래가 있으면 거부한다(전환일 아침, 업무 전에 실행)."""
     from finance.models import Payment, TradeVoucher
     from finance.services import partner_balance
-    from inventory.models import StockAdjustment, StockBalance
+    from inventory.models import AssemblyOrder, StockAdjustment
     from masters.models import Partner
     # 잔액을 읽는 사이 다른 확정이 끼어들면 그 거래는 기초잔액에도 분개에도 없게 된다.
     # 모든 확정은 ensure_period_open 에서 이 표에 SHARE 잠금을 걸므로, 여기서 더 센 잠금을 잡으면 끝날 때까지 기다린다
@@ -134,7 +134,8 @@ def open_books(start_date, cash, user, capital=0, payable=None, withheld=None):
                                 '장부 시작일 앞 날짜로 역분개한 뒤 하세요.')
     if (TradeVoucher.objects.filter(voucher_date__gte=start_date).exists()
             or Payment.objects.filter(paid_date__gte=start_date).exists()
-            or StockAdjustment.objects.filter(adjust_date__gte=start_date).exists()):
+            or StockAdjustment.objects.filter(adjust_date__gte=start_date).exists()
+            or AssemblyOrder.objects.filter(status='DONE', work_date__gte=start_date).exists()):
         raise BusinessError('전환일 이후 날짜의 거래가 이미 있습니다. 전환일을 바꾸거나 거래 전에 실행하세요.')
     payable, withheld = _payroll_opening(start_date, payable, withheld)
     lines = []
@@ -156,9 +157,9 @@ def open_books(start_date, cash, user, capital=0, payable=None, withheld=None):
             lines.append(('251', 0, pay, p, '기초 외상매입금'))
         elif pay < 0:
             lines.append(('251', -pay, 0, p, '기초 선급금'))
-    stock = StockBalance.objects.aggregate(a=Sum('amount'))['a'] or 0
-    if stock:
-        lines.append(('146', stock, 0, None, '기초 상품'))
+    for acc, name, stock in stock_by_account():
+        if stock:
+            lines.append((acc, stock, 0, None, f'기초 {name}'))
     if capital:
         lines.append(('331', 0, capital, None, '자본금'))
     if not lines:
@@ -171,6 +172,14 @@ def open_books(start_date, cash, user, capital=0, payable=None, withheld=None):
     e = create_entry(start_date, lines, user, source_type='OPENING', source_id=None, memo='회계 전환 기초잔액')
     BookSetup.objects.create(start_date=start_date, opening=e)
     return e
+
+
+def stock_by_account():
+    """재고 잔액을 재고 계정별로(18장): [(계정, 이름, 금액)]. 재고가 없는 계정도 0 으로 들어 있다."""
+    from inventory.models import StockBalance
+    from .rules import STOCK_ACC
+    sums = dict(StockBalance.objects.values_list('item__stock_type').annotate(a=Sum('amount')).order_by())
+    return [(acc, name, sums.get(t, 0)) for t, (acc, _, _, name) in STOCK_ACC.items()]
 
 
 def book_start():

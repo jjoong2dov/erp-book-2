@@ -27,7 +27,9 @@ ROLES = {
     # ---- 2권 ----
     '직원': ['purchase.view_purchaserequest', 'purchase.add_purchaserequest', 'finance.view_expense',
              'finance.add_expense'],
-    '조립': ['inventory.view_stocktransfer', 'inventory.add_stocktransfer'],
+    '조립': ['inventory.view_stocktransfer', 'inventory.add_stocktransfer', 'inventory.view_bom',
+             'inventory.add_bom', 'inventory.view_assemblyorder', 'inventory.add_assemblyorder',
+             'inventory.change_assemblyorder'],
     '회계': ['accounting.view_journalentry', 'accounting.add_journalentry', 'accounting.change_journalentry',
              'accounting.add_booksetup'],
     '인사': ['accounts.view_department', 'accounts.change_department', 'hr.view_employee', 'hr.add_employee',

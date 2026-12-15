@@ -15,7 +15,7 @@ from finance.models import Expense, Payment, PaymentAllocation, PeriodClose
 from hr import attendance as at, services as hs
 from hr.models import DailyAttendance, Employee, Holiday, LeaveGrant, LeaveRequest
 from inventory.doc_services import adjust
-from inventory.models import StockTransfer
+from inventory.models import AssemblyOrder, StockTransfer
 from masters.models import Item, Partner, Warehouse
 from payroll import confirm as cf
 from payroll.models import PayrollRun
@@ -96,7 +96,7 @@ class ScreenTest(TestCase):
             'seo': ['dept_tree', 'employee_list', 'holiday_list', 'rule_list', 'approver_change', 'attendance_month', 'leave_balance',
                     'payroll_list', 'pay_list', 'adjust_list', 'payrule_list', 'punch_new', 'overtime_list', 'leave_list'],
             'choi': ['journal_list', 'trial_balance', 'income', 'position', 'reconcile', 'books_open', 'expense_list'],
-            'han': ['transfer_list', 'request_list'],
+            'han': ['transfer_list', 'bom_list', 'assembly_list', 'request_list'],
         }.items():
             self.go(user)
             for n in names:
@@ -384,3 +384,19 @@ class ScreenTest(TestCase):
         for who in ('lee', 'ceo', 'choi'):                                  # 부서장·대표·재무에게도 급여는 보이지 않는다
             self.go(who)
             self.assertEqual(self.client.get(reverse('payroll_detail', args=[r.pk])).status_code, 403)
+
+    # ---- 18장 ----
+
+    def test_bom_and_assembly(self):
+        self.go('han')
+        gift = Item.objects.create(code='G001', name='선물 세트', category=self.item.category, unit_code='EA', stock_type='PRODUCT')
+        note = Item.objects.get(code='N001')
+        self.post('bom_new', ok='볼펜 검정 2', product=gift.pk,
+                  **self.lines(dict(item=self.item.pk, qty=2), dict(item=note.pk, qty=1)))
+        self.post('assembly_new', ok='모자람', product=gift.pk, qty=3, warehouse=self.wh.pk, day='2026-12-01')
+        o = AssemblyOrder.objects.get()
+        self.post('assembly_act', o.pk, 'complete', bad='볼펜 검정 6개')
+        seed_stock(self.item, self.wh, 10, 1000, self.u['admin'])
+        seed_stock(note, self.wh, 10, 2000, self.u['admin'])
+        self.post('assembly_act', o.pk, 'complete', ok='12,000')
+        self.post('assembly_act', o.pk, 'cancel', bad='취소할 수 없습니다')

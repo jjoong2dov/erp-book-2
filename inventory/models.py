@@ -26,8 +26,10 @@ class StockLedger(models.Model):
     OPEN, RECEIPT, SHIP, SALES_RET, PURCH_RET, ADJUST = (
         'OPEN', 'RECEIPT', 'SHIP', 'SRET', 'PRET', 'ADJ')
     MOVE_OUT, MOVE_IN = 'MVOUT', 'MVIN'      # 2권 9장: 창고 이동 한 줄이 원장 두 줄(나감·들어옴)
+    ASM_OUT, ASM_IN = 'ASOUT', 'ASIN'        # 2권 18장: 조립 자재 나감·완성품 들어옴
     SOURCES = [(OPEN, '기초'), (RECEIPT, '입고'), (SHIP, '출고'), (SALES_RET, '판매 반품'),
-               (PURCH_RET, '구매 반품'), (ADJUST, '조정'), (MOVE_OUT, '이동 나감'), (MOVE_IN, '이동 들어옴')]
+               (PURCH_RET, '구매 반품'), (ADJUST, '조정'), (MOVE_OUT, '이동 나감'), (MOVE_IN, '이동 들어옴'),
+               (ASM_OUT, '조립 투입'), (ASM_IN, '조립 완성')]
     item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='ledger')
     warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name='ledger')
     moved_at = models.DateTimeField()
@@ -178,3 +180,57 @@ class TransferLine(models.Model):
 
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(qty__gt=0), name='ck_transfer_line_qty')]
+
+
+# ---- 2권 18장: 조립 ----
+
+class Bom(Stamped):
+    """자재 명세서(한 단계). 고치지 않고 새 버전을 만든다: 이미 만든 조립 지시가 어느 구성이었는지 남아야 한다."""
+    product = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='boms')
+    version = models.PositiveSmallIntegerField()
+    is_active = models.BooleanField(default=True, db_default=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['product', 'version'], name='uq_bom_version'),
+                       models.UniqueConstraint(fields=['product'], condition=Q(is_active=True), name='uq_bom_active')]
+
+
+class BomLine(models.Model):
+    bom = models.ForeignKey(Bom, on_delete=models.CASCADE, related_name='lines')
+    component = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='+')
+    qty = models.BigIntegerField()          # 완성품 1개에 드는 수량
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['bom', 'component'], name='uq_bom_component'),
+                       models.CheckConstraint(condition=Q(qty__gt=0), name='ck_bom_qty')]
+
+
+class AssemblyOrder(Stamped):
+    """조립 지시. 완료하면 자재가 나가고 완성품이 들어온다(한 트랜잭션, 지시 수량 전부 한 번에)."""
+    DRAFT, DONE, CANCELED = 'DRAFT', 'DONE', 'CANCELED'
+    doc_no = models.CharField(max_length=20, unique=True)
+    bom = models.ForeignKey(Bom, on_delete=models.PROTECT)
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT)
+    qty = models.BigIntegerField()
+    work_date = models.DateField()
+    status = models.CharField(max_length=10, default=DRAFT, db_default=DRAFT,
+                              choices=[(DRAFT, '지시'), (DONE, '완료'), (CANCELED, '취소')])
+    amount = models.BigIntegerField(default=0, db_default=0)     # 완성품 원가 = 투입 자재 원가 합
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(qty__gt=0), name='ck_assembly_qty'),
+                       models.CheckConstraint(condition=Q(status__in=['DRAFT', 'DONE', 'CANCELED']),
+                                              name='ck_assembly_status')]
+
+
+class AssemblyLine(models.Model):
+    """실제로 투입한 자재 한 줄(완료할 때 만든다)."""
+    order = models.ForeignKey(AssemblyOrder, on_delete=models.PROTECT, related_name='lines')
+    component = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='+')
+    qty = models.BigIntegerField()
+    unit_cost = models.DecimalField(max_digits=18, decimal_places=4, default=0)
+    amount = models.BigIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['order', 'component'], name='uq_assembly_component'),
+                       models.CheckConstraint(condition=Q(qty__gt=0), name='ck_assembly_line_qty')]

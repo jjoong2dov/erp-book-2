@@ -6,6 +6,7 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 
 from common.web import guarded
+from inventory.models import BomLine
 
 from .models import Item, Partner, PartnerPrice
 
@@ -20,8 +21,15 @@ class PartnerForm(forms.ModelForm):
 class ItemForm(forms.ModelForm):
     class Meta:
         model = Item
-        fields = ['code', 'name', 'category', 'unit_code', 'is_active']
-        labels = {'code': '코드', 'name': '이름', 'category': '분류', 'unit_code': '단위', 'is_active': '사용'}
+        fields = ['code', 'name', 'category', 'unit_code', 'stock_type', 'is_active']
+        labels = {'code': '코드', 'name': '이름', 'category': '분류', 'stock_type': '재고 종류', 'unit_code': '단위', 'is_active': '사용'}
+
+    def clean_stock_type(self):
+        t = self.cleaned_data['stock_type']
+        if self.instance.pk and t != Item.objects.get(pk=self.instance.pk).stock_type and (
+                self.instance.ledger.exists() or self.instance.boms.exists() or BomLine.objects.filter(component=self.instance).exists()):
+            raise forms.ValidationError('거래나 자재 명세서가 있는 품목의 재고 종류는 바꿀 수 없습니다. 새 품목을 만드세요.')
+        return t
 
 
 def _list(request, model, title, new_url, edit_url, cols):
@@ -41,9 +49,14 @@ def _edit(request, model, form_cls, pk, title, back):
         if not obj:
             o.created_by = request.user
         o.updated_by = request.user
-        o.save()
-        messages.success(request, '저장했습니다.')
-        return redirect(back)
+        try:
+            with transaction.atomic():
+                o.save()
+        except IntegrityError:          # 화면을 연 사이 거래나 자재 명세서가 생겼거나, 같은 코드가 먼저 들어갔다
+            form.add_error(None, '그사이 다른 자료가 들어가 저장할 수 없습니다. 화면을 새로 열어 확인하세요.')
+        else:
+            messages.success(request, '저장했습니다.')
+            return redirect(back)
     return render(request, 'erp/form.html', dict(form=form, title=title))
 
 

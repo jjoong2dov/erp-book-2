@@ -35,6 +35,8 @@
     {% if perms.inventory.view_returndoc %}<li><a class="dropdown-item" href="{% url 'return_list' %}">반품</a></li>{% endif %}
     {% if perms.inventory.add_stockadjustment %}<li><a class="dropdown-item" href="{% url 'adjust_new' %}">재고 조정</a></li>{% endif %}
     {% if perms.inventory.view_stocktransfer %}<li><a class="dropdown-item" href="{% url 'transfer_list' %}">창고 이동</a></li>{% endif %}
+    {% if perms.inventory.view_assemblyorder %}<li><a class="dropdown-item" href="{% url 'assembly_list' %}">조립</a></li>{% endif %}
+    {% if perms.inventory.view_bom %}<li><a class="dropdown-item" href="{% url 'bom_list' %}">자재 명세서(BOM)</a></li>{% endif %}
     {% if perms.inventory.view_stockcount %}<li><a class="dropdown-item" href="{% url 'count_list' %}">재고 실사</a></li>{% endif %}
     </ul></li>
    {% endif %}
