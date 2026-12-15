@@ -11,6 +11,7 @@ from approval.models import ApprovalDoc, ApprovalRule
 from finance.models import Expense, Payment
 from hr.models import Employee, Holiday
 from inventory.doc_services import adjust
+from inventory.models import StockTransfer
 from masters.models import Item, Partner, Warehouse
 from purchase import services as ps
 from purchase.models import PurchaseOrder, PurchaseRequest
@@ -87,7 +88,7 @@ class ScreenTest(TestCase):
         for user, names in {
             'seo': ['dept_tree', 'employee_list', 'holiday_list', 'rule_list', 'approver_change'],
             'choi': ['expense_list'],
-            'han': ['request_list'],
+            'han': ['transfer_list', 'request_list'],
         }.items():
             self.go(user)
             for n in names:
@@ -184,3 +185,14 @@ class ScreenTest(TestCase):
         self.post('expense_pay', e.pk, ok='지급했습니다', day='2026-03-05')
         self.post('expense_pay', e.pk, bad='지급할 수 없습니다', day='2026-03-05')
         self.assertEqual(Payment.objects.count(), 1)
+
+    # ---- 9·10장 ----
+
+    def test_transfer(self):
+        w2 = Warehouse.objects.create(code='W2', name='제2 창고')
+        seed_stock(self.item, self.wh, 10, 1000, self.u['admin'])
+        self.go('han')
+        head = dict(from_wh=self.wh.pk, to_wh=w2.pk, day='2026-12-01')
+        self.post('transfer_new', bad='부족', **head, **self.lines(dict(item=self.item.pk, qty=11)))
+        self.post('transfer_new', ok='제2 창고', **head, **self.lines(dict(item=self.item.pk, qty=4)))
+        self.assertEqual(StockTransfer.objects.get().lines.get().amount, 4000)

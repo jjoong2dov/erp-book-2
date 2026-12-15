@@ -63,9 +63,19 @@ class PartnerPrice(Stamped):
 
 
 class Warehouse(models.Model):
-    """1권은 창고 1개. 2권에서 여러 창고로 넓힌다."""
+    """창고. 2권 9장부터 여러 개(본사 창고·물류센터·매장)."""
     code = models.CharField(max_length=20, unique=True)
     name = models.CharField(max_length=100)
+    is_active = models.BooleanField(default=True, db_default=True)
 
     def __str__(self):
         return self.name
+
+
+class WarehouseAccess(models.Model):
+    """2권 9장: "내 창고". 한 줄이라도 있으면 그 사람은 여기 적힌 창고만 본다. 없으면 1권처럼 모든 창고."""
+    user = models.ForeignKey('accounts.User', on_delete=models.CASCADE, related_name='warehouse_access')
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.CASCADE, related_name='+')
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['user', 'warehouse'], name='uq_warehouse_access')]

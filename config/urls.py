@@ -11,6 +11,7 @@ from finance import expense_views as ev
 from finance import views as fv
 from hr import views as hv
 from inventory import doc_views as dv
+from inventory import move_views as mvv
 from inventory import views as iv
 from masters import views as mv
 from purchase import request_views as rqv
@@ -102,4 +103,6 @@ urlpatterns = [
     path('expenses/<int:pk>/', ev.expense_detail, name='expense_detail'),
     path('expenses/<int:pk>/submit/', ev.expense_submit, name='expense_submit'),
     path('expenses/<int:pk>/pay/', ev.expense_pay, name='expense_pay'),
+    path('transfers/', mvv.transfer_list, name='transfer_list'),                           # 9장
+    path('transfers/new/', mvv.transfer_new, name='transfer_new'),
 ]

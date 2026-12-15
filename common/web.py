@@ -47,3 +47,11 @@ def guarded(perm=None):
                 return redirect(back)
         return inner
     return deco
+
+
+def wh_scoped(qs, user, field='warehouse'):
+    """2권 9장: "내 창고"로 거르기. 창고 권한 줄이 없거나 전체 범위면 그대로."""
+    if scope_of(user) == 'ALL':
+        return qs
+    ids = list(user.warehouse_access.values_list('warehouse_id', flat=True))
+    return qs.filter(**{f'{field}_id__in': ids}) if ids else qs

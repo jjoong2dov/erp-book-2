@@ -317,6 +317,7 @@
 | id | bigint | 아니오 |  |
 | code | character varying(20) | 아니오 |  |
 | name | character varying(100) | 아니오 |  |
+| is_active | boolean | 아니오 | true |
 
 제약:
 
@@ -325,6 +326,25 @@
 인덱스:
 
 - `masters_warehouse_code_16f1c619_like` btree (code varchar_pattern_ops)
+
+### masters_warehouseaccess
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| user_id | bigint | 아니오 |  |
+| warehouse_id | bigint | 아니오 |  |
+
+제약:
+
+- `masters_warehouseacc_warehouse_id_915ca4d8_fk_masters_w` FOREIGN KEY (warehouse_id) REFERENCES masters_warehouse(id) DEFERRABLE INITIALLY DEFERRED
+- `masters_warehouseaccess_user_id_be34c354_fk_accounts_user_id` FOREIGN KEY (user_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `uq_warehouse_access` UNIQUE (user_id, warehouse_id)
+
+인덱스:
+
+- `masters_warehouseaccess_user_id_be34c354` btree (user_id)
+- `masters_warehouseaccess_warehouse_id_915ca4d8` btree (warehouse_id)
 
 ## 재고
 
@@ -586,6 +606,60 @@
 - `inventory_stockopening_item_id_8f0119f5` btree (item_id)
 - `inventory_stockopening_updated_by_id_476e677b` btree (updated_by_id)
 - `inventory_stockopening_warehouse_id_68634a1e` btree (warehouse_id)
+
+### inventory_stocktransfer
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| created_at | timestamp with time zone | 아니오 |  |
+| updated_at | timestamp with time zone | 아니오 |  |
+| doc_no | character varying(20) | 아니오 |  |
+| transfer_date | date | 아니오 |  |
+| memo | character varying(200) | 아니오 |  |
+| created_by_id | bigint | 예 |  |
+| from_wh_id | bigint | 아니오 |  |
+| to_wh_id | bigint | 아니오 |  |
+| updated_by_id | bigint | 예 |  |
+
+제약:
+
+- `ck_transfer_two_wh` CHECK ((NOT (from_wh_id = to_wh_id)))
+- `inventory_stocktrans_created_by_id_4b71f1b5_fk_accounts_` FOREIGN KEY (created_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `inventory_stocktrans_from_wh_id_b77f2813_fk_masters_w` FOREIGN KEY (from_wh_id) REFERENCES masters_warehouse(id) DEFERRABLE INITIALLY DEFERRED
+- `inventory_stocktrans_to_wh_id_1e50fedc_fk_masters_w` FOREIGN KEY (to_wh_id) REFERENCES masters_warehouse(id) DEFERRABLE INITIALLY DEFERRED
+- `inventory_stocktrans_updated_by_id_e2ef9605_fk_accounts_` FOREIGN KEY (updated_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
+- `inventory_stocktransfer_doc_no_key` UNIQUE (doc_no)
+
+인덱스:
+
+- `inventory_stocktransfer_created_by_id_4b71f1b5` btree (created_by_id)
+- `inventory_stocktransfer_doc_no_d31beb37_like` btree (doc_no varchar_pattern_ops)
+- `inventory_stocktransfer_from_wh_id_b77f2813` btree (from_wh_id)
+- `inventory_stocktransfer_to_wh_id_1e50fedc` btree (to_wh_id)
+- `inventory_stocktransfer_updated_by_id_e2ef9605` btree (updated_by_id)
+
+### inventory_transferline
+
+| 컬럼 | 자료형 | NULL | 기본값 |
+|---|---|---|---|
+| id | bigint | 아니오 |  |
+| qty | bigint | 아니오 |  |
+| unit_cost | numeric(18,4) | 아니오 |  |
+| amount | bigint | 아니오 |  |
+| item_id | bigint | 아니오 |  |
+| transfer_id | bigint | 아니오 |  |
+
+제약:
+
+- `ck_transfer_line_qty` CHECK ((qty > 0))
+- `inventory_transferli_transfer_id_81657792_fk_inventory` FOREIGN KEY (transfer_id) REFERENCES inventory_stocktransfer(id) DEFERRABLE INITIALLY DEFERRED
+- `inventory_transferline_item_id_72b4d78b_fk_masters_item_id` FOREIGN KEY (item_id) REFERENCES masters_item(id) DEFERRABLE INITIALLY DEFERRED
+
+인덱스:
+
+- `inventory_transferline_item_id_72b4d78b` btree (item_id)
+- `inventory_transferline_transfer_id_81657792` btree (transfer_id)
 
 ## 구매
 

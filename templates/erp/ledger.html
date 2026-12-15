@@ -1,7 +1,8 @@
 {% extends 'base.html' %}{% load erp %}
 {% block content %}
 <h4>재고 원장 — {{ item }}</h4>
-<table class="table table-sm"><thead><tr><th>시각</th><th>구분</th><th class="num">수량</th><th class="num">단가</th><th class="num">금액</th><th class="num">잔량</th><th class="num">잔액</th><th>처리자</th></tr></thead><tbody>
-{% for r in rows %}<tr><td>{{ r.moved_at|date:'Y-m-d H:i' }}</td><td>{{ r.get_source_type_display }}</td><td class="num">{{ r.qty|won }}</td><td class="num">{{ r.unit_cost|floatformat:2 }}</td>
+<table class="table table-sm"><thead><tr><th>시각</th><th>창고</th><th>구분</th><th class="num">수량</th><th class="num">단가</th><th class="num">금액</th><th class="num">잔량</th><th class="num">잔액</th><th>처리자</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.moved_at|date:'Y-m-d H:i' }}</td><td>{{ r.warehouse }}</td><td>{{ r.get_source_type_display }}{% if r.ref %} {{ r.ref }}{% endif %}</td><td class="num">{{ r.qty|won }}</td><td class="num">{{ r.unit_cost|floatformat:2 }}</td>
 <td class="num">{{ r.amount|won }}</td><td class="num">{{ r.balance_qty|won }}</td><td class="num">{{ r.balance_amount|won }}</td><td>{{ r.created_by.username }}</td></tr>{% endfor %}</tbody></table>
+<p class="text-muted small">잔량·잔액은 그 줄의 창고에 남은 수량과 금액입니다.</p>
 {% endblock %}

@@ -25,8 +25,9 @@ class StockLedger(models.Model):
     """재고 원장. 모든 움직임이 한 줄씩 쌓인다. 고치거나 지우지 않는다."""
     OPEN, RECEIPT, SHIP, SALES_RET, PURCH_RET, ADJUST = (
         'OPEN', 'RECEIPT', 'SHIP', 'SRET', 'PRET', 'ADJ')
+    MOVE_OUT, MOVE_IN = 'MVOUT', 'MVIN'      # 2권 9장: 창고 이동 한 줄이 원장 두 줄(나감·들어옴)
     SOURCES = [(OPEN, '기초'), (RECEIPT, '입고'), (SHIP, '출고'), (SALES_RET, '판매 반품'),
-               (PURCH_RET, '구매 반품'), (ADJUST, '조정')]
+               (PURCH_RET, '구매 반품'), (ADJUST, '조정'), (MOVE_OUT, '이동 나감'), (MOVE_IN, '이동 들어옴')]
     item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='ledger')
     warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name='ledger')
     moved_at = models.DateTimeField()
@@ -154,3 +155,26 @@ class StockCountLine(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['count', 'item'], name='uq_count_item')]
+
+
+class StockTransfer(Stamped):
+    """2권 9장: 창고 이동(즉시). 보내는 창고 나감 + 받는 창고 들어옴을 한 트랜잭션으로 확정한다."""
+    doc_no = models.CharField(max_length=20, unique=True)
+    from_wh = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name='+')
+    to_wh = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name='+')
+    transfer_date = models.DateField()
+    memo = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=~Q(from_wh=F('to_wh')), name='ck_transfer_two_wh')]
+
+
+class TransferLine(models.Model):
+    transfer = models.ForeignKey(StockTransfer, on_delete=models.CASCADE, related_name='lines')
+    item = models.ForeignKey(Item, on_delete=models.PROTECT)
+    qty = models.BigIntegerField()
+    unit_cost = models.DecimalField(max_digits=18, decimal_places=4, default=0)
+    amount = models.BigIntegerField(default=0)     # 보내는 창고에서 빠진 금액 = 받는 창고에 들어간 금액
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(qty__gt=0), name='ck_transfer_line_qty')]

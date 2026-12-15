@@ -171,3 +171,38 @@ def confirm_count(count_id, user):
     c.save(update_fields=['status', 'adjustment', 'updated_by', 'updated_at'])
     audit(user, 'CONFIRM', c, after={'doc_no': c.doc_no, 'diff_lines': len(diffs)})
     return c
+
+
+# ---- 2권 9장: 창고 이동 ----
+
+@transaction.atomic
+def transfer(from_wh, to_wh, day, lines, user, memo=''):
+    """즉시 이동. lines: [(item, qty), ...]
+    - 두 창고의 잔액 행을 lock_balances 로 잠근다(늘 (품목, 창고) 순서 → 반대 방향 이동이 동시에 와도 교착 없음).
+    - 보내는 창고에서 빠진 금액을 그대로 받는 창고에 넣는다(반올림 차이가 생기지 않게 amount 를 넘긴다).
+    - 둘 중 한 창고라도 실사 중이면 거부."""
+    from finance.services import ensure_period_open
+
+    from .models import StockTransfer, TransferLine
+    ensure_period_open(day)
+    if from_wh.pk == to_wh.pk:
+        raise BusinessError('같은 창고로는 옮길 수 없습니다.')
+    if not to_wh.is_active:
+        raise BusinessError('사용하지 않는 창고로는 옮길 수 없습니다.')
+    if not lines:
+        raise BusinessError('품목이 하나 이상 있어야 합니다.')
+    # 잔액부터 잠근다. 문서 번호(next_doc_no)도 행 잠금이라, 번호를 먼저 받으면 모든 이동이 번호표에서
+    # 한 줄로 서 버려 잠금 순서 문제가 가려진다. 순서는 lock_balances 가 정한다.
+    balances = lock_balances([(it.pk, w.pk) for it, _ in lines for w in (from_wh, to_wh)])
+    t = StockTransfer.objects.create(doc_no=next_doc_no('MV', day), from_wh=from_wh, to_wh=to_wh,
+                                     transfer_date=day, memo=memo, created_by=user, updated_by=user)
+    ensure_not_counting(from_wh.pk)
+    ensure_not_counting(to_wh.pk)
+    for item, qty in lines:
+        tl = TransferLine.objects.create(transfer=t, item=item, qty=qty)
+        cost, amount = stock_out(balances[(item.pk, from_wh.pk)], qty, StockLedger.MOVE_OUT, tl.pk, user)
+        stock_in(balances[(item.pk, to_wh.pk)], qty, cost, StockLedger.MOVE_IN, tl.pk, user, amount=amount)
+        tl.unit_cost, tl.amount = cost, amount
+        tl.save(update_fields=['unit_cost', 'amount'])
+    audit(user, 'TRANSFER', t, after={'doc_no': t.doc_no, 'lines': len(lines)})
+    return t
