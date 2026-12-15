@@ -132,6 +132,8 @@ def holiday_list(request):
 @guarded('hr.add_holiday')
 def holiday_new(request):
     def do(c):
+        from finance.services import ensure_period_open
+        ensure_period_open(c['day'], 'ATTEND')
         if Holiday.objects.filter(day=c['day']).exists():
             raise BusinessError('이미 등록한 날짜입니다.')
         audit(request.user, 'CREATE', Holiday.objects.create(**c), after={'day': str(c['day']), 'name': c['name']})

@@ -1,4 +1,4 @@
-"""2권 11장 화면: 분개 전표, 회계 시작."""
+"""2권 11~13장 화면: 분개 전표, 시산표, 손익계산서, 재무상태표, 장부 대사, 회계 시작."""
 import datetime as dt
 
 from django import forms
@@ -12,8 +12,11 @@ from common.services import BusinessError
 from common.web import guarded
 from masters.models import Partner
 
-from . import services as acc
+from . import reports, services as acc
 from .models import Account, JournalEntry
+
+LIMIT = '이 표에는 감가상각·대손·미지급 비용 같은 결산 조정이 없습니다. 신고·결산 자료는 회계 담당자나 세무 대리인이 확인해야 합니다.'
+
 
 SOURCES = {'MANUAL': '직접 쓴 전표', 'OPENING': '기초잔액', 'RECEIPT': '입고', 'SHIPMENT': '출고', 'RETURN': '반품', 'ADJUST': '재고 조정',
            'PAYMENT': '수금·지급', 'ASSEMBLY': '조립', 'PAYROLL': '급여 확정', 'PAYOUT': '급여 지급'}
@@ -129,6 +132,45 @@ def journal_reverse(request, pk):
     return redirect('journal_detail', r.pk)
 
 
+@guarded('accounting.view_journalentry')
+def trial_balance(request):
+    ym = month_of(request)
+    rows = reports.trial_balance(*_range(ym))
+    table = [[r['code'], r['name'], r['opening'], r['debit'], r['credit'], r['closing']] for r in rows]
+    table.append(['', '합계', *(sum(r[k] for r in rows) for k in ('opening', 'debit', 'credit', 'closing'))])
+    return show_list(request, '시산표', ['코드', '계정', '기초', '차변', '대변', '기말'], table if rows else [], month=ym,
+                     note='기초·기말은 차변에서 대변을 뺀 값이라 합계가 0이어야 합니다.')
+
+
+@guarded('accounting.view_journalentry')
+def income(request):
+    ym = month_of(request)
+    s = reports.income_statement(*_range(ym))
+    rows = [[c, n, a] for c, n, a in s['lines']]
+    rows += [['', '수익 합계', s['revenue']], ['', '비용 합계', s['expense']], ['', '이달 손익', s['net']]]
+    return show_list(request, '손익계산서', ['코드', '계정', '금액'], rows, month=ym, note=LIMIT)
+
+
+@guarded('accounting.view_journalentry')
+def position(request):
+    ym = month_of(request)
+    end = _range(ym)[1]
+    b = reports.balance_sheet(end)
+    heads = ['코드', '계정', '금액']
+    return show_doc(request, f'재무상태표 {end}', facts=[('자산 합계', b['total_assets']), ('부채·자본 합계', b['total_liab_equity'])],
+                    tables=[('자산', heads, b['assets']), ('부채', heads, b['liabilities']), ('자본', heads, b['equity'])],
+                    note=LIMIT, month=ym)
+
+
+@guarded('accounting.view_journalentry')
+def reconcile(request):
+    rows = [[c, n, b, w, b - w] for c, n, b, w in reports.reconcile_books()]
+    note = ('회계를 아직 시작하지 않았습니다.' if acc.book_start() is None else
+            '장부와 업무 데이터가 다른 줄입니다. 원인을 찾아야 회계 마감을 할 수 있습니다.' if rows else '장부와 업무 데이터가 모두 맞습니다.')
+    note += ' 누가 거래를 확정하는 순간에 열면 잠깐 다르게 보일 수 있으니, 차이가 나오면 먼저 다시 열어 보세요.' if rows else ''
+    return show_list(request, '장부 대사', ['계정', '이름', '장부', '업무', '차이'], rows, note=note)
+
+
 class OpenForm(forms.Form):
     start = DateField('장부 시작일(달의 1일)')
     cash = forms.IntegerField(min_value=0, label='예금 잔액')
@@ -139,5 +181,5 @@ class OpenForm(forms.Form):
 def books_open(request):
     def do(c):
         acc.open_books(c['start'], c['cash'], request.user, c['capital'])
-        return 'journal_list'
+        return 'trial_balance'
     return form_page(request, OpenForm(request.POST or None), '회계 시작(한 번만)', do, '장부를 시작했습니다.')

@@ -115,4 +115,8 @@ urlpatterns = [
     path('books/journal/<int:pk>/', bv.journal_detail, name='journal_detail'),
     path('books/journal/<int:pk>/post/', bv.journal_post, name='journal_post'),
     path('books/journal/<int:pk>/reverse/', bv.journal_reverse, name='journal_reverse'),
+    path('books/trial/', bv.trial_balance, name='trial_balance'),
+    path('books/income/', bv.income, name='income'),
+    path('books/position/', bv.position, name='position'),
+    path('books/reconcile/', bv.reconcile, name='reconcile'),
 ]

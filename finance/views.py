@@ -110,10 +110,14 @@ def _open_vouchers(p):
 def close_list(request):
     if request.method == 'POST':
         ym = request.POST.get('yyyymm', '').replace('-', '')
+        if request.POST.get('reopen'):                  # 2권 13장: 마감 풀기(권한·순서는 서비스가 검사)
+            fs.reopen_period(ym, request.user, request.POST['reopen'], request.POST.get('reason', '').strip())
+            messages.success(request, f'{ym[:4]}-{ym[4:]} 마감을 풀었습니다. 고친 뒤 다시 마감하세요.')
+            return redirect('close_list')
         if len(ym) != 6 or not ym.isdigit():
             messages.error(request, '마감할 달을 고르세요.')
         else:
-            fs.close_period(ym, request.user)
+            fs.close_period(ym, request.user, kind=request.POST.get('kind', 'TRADE'))
             messages.success(request, f'{ym[:4]}-{ym[4:]} 을(를) 마감했습니다. 이 달까지는 더 바꿀 수 없습니다.')
         return redirect('close_list')
-    return render(request, 'erp/close_list.html', dict(rows=PeriodClose.objects.order_by('-yyyymm')))
+    return render(request, 'erp/close_list.html', dict(rows=PeriodClose.objects.order_by('-yyyymm', 'pk'), kinds=PeriodClose.KINDS))

@@ -173,6 +173,8 @@ def _adjust(warehouse, day, reason_code, lines, user, memo, check_count=False):
 @transaction.atomic
 def open_count(warehouse, day, user):
     """실사 시작: 지금 장부 수량을 적어 두고, 이 창고 입출고를 막는다."""
+    from finance.services import ensure_period_open
+    ensure_period_open(day)              # 마감한 달로 시작하면 확정할 수 없어 창고가 계속 멈춘다
     # 이 창고의 잔액 행을 모두 잠근다. 진행 중인 입출고가 끝나기를 기다렸다가 장부 수량을 적고,
     # 실사가 확정되기 전에는 입출고가 잔액 행을 잡은 뒤 실사 중임을 보고 멈춘다.
     # 잔액 테이블 전체를 잠근다. 진행 중인 입출고(잔액 행 잠금·새 잔액 행 만들기)가 모두 끝나기를
@@ -206,6 +208,25 @@ def confirm_count(count_id, user):
     c.save(update_fields=['status', 'adjustment', 'updated_by', 'updated_at'])
     audit(user, 'CONFIRM', c, after={'doc_no': c.doc_no, 'diff_lines': len(diffs)})
     return c
+
+
+@transaction.atomic
+def cancel_count(count_id, user):
+    """2권 13장: 잘못 시작한 실사를 버리고 입출고를 다시 연다. 재고는 바뀌지 않는다."""
+    c = StockCount.objects.select_for_update().get(pk=count_id)
+    if c.status != 'OPEN':
+        raise BusinessError('진행 중인 실사만 취소합니다.')
+    c.status, c.updated_by = 'CANCELED', user
+    c.save(update_fields=['status', 'updated_by', 'updated_at'])
+    audit(user, 'CANCEL', c, after={'doc_no': c.doc_no})
+    return c
+
+
+def check_before_close(yyyymm):
+    """2권 13장: 업무 마감 전. 이달까지의 실사가 열려 있으면, 마감한 뒤에는 확정할 수 없어 창고가 계속 멈춘다."""
+    for c in StockCount.objects.filter(status='OPEN').order_by('pk'):
+        if c.count_date.strftime('%Y%m') <= yyyymm:
+            raise BusinessError(f'진행 중인 재고 실사 {c.doc_no} 이(가) 있습니다. 확정하거나 취소한 뒤 마감하세요.')
 
 
 # ---- 2권 9장: 창고 이동 ----

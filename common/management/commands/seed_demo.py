@@ -33,6 +33,7 @@ ROLES = {
     '인사': ['accounts.view_department', 'accounts.change_department', 'hr.view_employee', 'hr.add_employee',
              'hr.change_employee', 'hr.view_holiday', 'hr.add_holiday', 'approval.view_approvalrule',
              'approval.add_approvalrule', 'approval.change_approvalrule', 'approval.change_approvalline'],
+    '마감 풀기': ['finance.view_tradevoucher', 'finance.add_periodclose', 'finance.delete_periodclose'],
 }
 # (아이디, 성, 이름, 부서, 역할들, 데이터 범위)
 USERS = [

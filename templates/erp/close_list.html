@@ -2,6 +2,7 @@
 {% block content %}
 <h4>월 마감</h4>
 <p class="text-muted small">마감한 달과 그 이전 날짜로는 입고·출고·반품·조정·수금·지급을 확정할 수 없습니다. 마감 전에 거래처 잔액과 재고 대사(check_stock)를 확인하세요.</p>
-<form method="post" class="d-flex gap-2 mb-3">{% csrf_token %}<input type="month" class="form-control form-control-sm w-auto" name="yyyymm"><button class="btn btn-sm btn-danger">마감</button></form>
-<ul>{% for c in rows %}<li>{{ c.yyyymm|slice:":4" }}-{{ c.yyyymm|slice:"4:" }} — {{ c.closed_at|date:'Y-m-d H:i' }} {{ c.closed_by.username }}</li>{% empty %}<li>마감한 달이 없습니다.</li>{% endfor %}</ul>
+<form method="post" class="d-flex gap-2 mb-3">{% csrf_token %}<input type="month" class="form-control form-control-sm w-auto" name="yyyymm"><select class="form-select form-select-sm w-auto" name="kind">{% for k, n in kinds %}<option value="{{ k }}">{{ n }}</option>{% endfor %}</select><button class="btn btn-sm btn-danger">마감</button></form>
+<ul>{% for c in rows %}<li>{{ c.yyyymm|slice:":4" }}-{{ c.yyyymm|slice:"4:" }} {{ c.get_kind_display }} — {{ c.closed_at|date:'Y-m-d H:i' }} {{ c.closed_by.username }}{% if perms.finance.delete_periodclose %}
+<form method="post" class="d-inline-flex gap-1">{% csrf_token %}<input type="hidden" name="yyyymm" value="{{ c.yyyymm }}"><input type="hidden" name="reopen" value="{{ c.kind }}"><input name="reason" class="form-control form-control-sm" placeholder="푸는 이유" aria-label="푸는 이유"><button class="btn btn-sm btn-outline-danger">풀기</button></form>{% endif %}</li>{% empty %}<li>마감한 달이 없습니다.</li>{% endfor %}</ul>
 {% endblock %}

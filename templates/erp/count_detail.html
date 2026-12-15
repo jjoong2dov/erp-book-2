@@ -6,6 +6,6 @@
 {% for l in lines %}<tr><td>{{ l.item }}</td><td class="num">{{ l.book_qty|won }}</td>
 <td>{% if c.status == 'OPEN' %}<input type="number" min="0" class="form-control form-control-sm" name="cnt_{{ l.pk }}" value="{{ l.counted_qty|default_if_none:'' }}">{% else %}{{ l.counted_qty }}{% endif %}</td>
 <td class="num">{% if l.counted_qty is not None %}{{ l.diff }}{% endif %}</td></tr>{% endfor %}</tbody></table>
-{% if c.status == 'OPEN' %}<button class="btn btn-sm btn-outline-primary">저장</button> <button class="btn btn-sm btn-success" name="confirm" value="1">확정(차이 반영)</button>{% endif %}
+{% if c.status == 'OPEN' %}<button class="btn btn-sm btn-outline-primary">저장</button> <button class="btn btn-sm btn-success" name="confirm" value="1">확정(차이 반영)</button> <button class="btn btn-sm btn-outline-danger" name="cancel" value="1">실사 취소</button>{% endif %}
 </form>
 {% endblock %}

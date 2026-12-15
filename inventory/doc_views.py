@@ -100,6 +100,10 @@ def count_open(request):
 def count_detail(request, pk):
     c = get_object_or_404(StockCount, pk=pk)
     lines = list(c.lines.select_related('item').order_by('item__code'))
+    if request.method == 'POST' and 'cancel' in request.POST:
+        ds.cancel_count(pk, request.user)
+        messages.success(request, '실사를 취소했습니다. 이 창고의 입출고를 다시 할 수 있습니다.')
+        return redirect('count_detail', pk)
     if request.method == 'POST':
         # 실사를 잠그고 다시 읽는다. 다른 사람이 그사이 확정했으면 센 수량을 바꾸지 않고,
         # 저장과 확정을 한 트랜잭션에서 해서 확정 직전에 다른 사람이 수량을 바꾸지 못하게 한다.

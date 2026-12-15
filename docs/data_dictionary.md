@@ -1323,16 +1323,17 @@
 | yyyymm | character varying(6) | 아니오 |  |
 | closed_at | timestamp with time zone | 아니오 |  |
 | closed_by_id | bigint | 아니오 |  |
+| kind | character varying(8) | 아니오 | 'TRADE'::character varying |
 
 제약:
 
+- `ck_period_close_kind` CHECK (((kind)::text = ANY ((ARRAY['TRADE'::character varying, 'ATTEND'::character varying, 'PAYROLL'::character varying, 'BOOKS'::character varying])::text[])))
 - `finance_periodclose_closed_by_id_1cacf396_fk_accounts_user_id` FOREIGN KEY (closed_by_id) REFERENCES accounts_user(id) DEFERRABLE INITIALLY DEFERRED
-- `finance_periodclose_yyyymm_key` UNIQUE (yyyymm)
+- `uq_period_close` UNIQUE (yyyymm, kind)
 
 인덱스:
 
 - `finance_periodclose_closed_by_id_1cacf396` btree (closed_by_id)
-- `finance_periodclose_yyyymm_b6d2ff0d_like` btree (yyyymm varchar_pattern_ops)
 
 ### finance_tradevoucher
 

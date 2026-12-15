@@ -11,7 +11,7 @@ from accounts.models import Department, User
 from approval import services as ap
 from approval.models import ApprovalDoc, ApprovalRule
 from finance import services as fs
-from finance.models import Expense, Payment, PaymentAllocation
+from finance.models import Expense, Payment, PaymentAllocation, PeriodClose
 from hr.models import Employee, Holiday
 from inventory.doc_services import adjust
 from inventory.models import StockTransfer
@@ -90,13 +90,17 @@ class ScreenTest(TestCase):
     def test_lists_open_for_their_role(self):
         for user, names in {
             'seo': ['dept_tree', 'employee_list', 'holiday_list', 'rule_list', 'approver_change'],
-            'choi': ['journal_list', 'books_open', 'expense_list'],
+            'choi': ['journal_list', 'trial_balance', 'income', 'position', 'reconcile', 'books_open', 'expense_list'],
             'han': ['transfer_list', 'request_list'],
         }.items():
             self.go(user)
             for n in names:
                 with self.subTest(n):
                     self.assertEqual(self.client.get(reverse(n)).status_code, 200)
+        self.assertEqual(self.client.get(reverse('trial_balance') + '?m=엉뚱').status_code, 403)     # han 은 회계를 못 본다
+        self.go('choi')
+        self.assertEqual(self.client.get(reverse('trial_balance') + '?m=엉뚱').status_code, 200)
+
     # ---- 4·5장 ----
 
     def test_department_tree(self):
@@ -230,6 +234,11 @@ class ScreenTest(TestCase):
         self.post('journal_new', ok='저장했습니다', day='2026-03-31', memo='이체 수수료', **good)
         e = JournalEntry.objects.get(source_type='MANUAL')
         self.post('journal_post', e.pk, ok='확정했습니다')
+        r = self.client.get(reverse('trial_balance') + '?m=2026-03')
+        self.assertContains(r, '995,000')
+        self.assertContains(self.client.get(reverse('income') + '?m=2026-03'), '-5,000')
+        self.assertContains(self.client.get(reverse('position') + '?m=2026-03'), '995,000')
+        self.assertContains(self.client.get(reverse('reconcile')), '모두 맞습니다')
         self.post('journal_reverse', e.pk, ok='역분개를 만들었습니다', day='2026-04-01')
         opening = JournalEntry.objects.get(source_type='OPENING')
         self.post('journal_reverse', opening.pk, bad='원래 문서에서', day='2026-04-01')
@@ -258,3 +267,12 @@ class ScreenTest(TestCase):
         self.go('lee')
         self.post('approval_act', doc.pk, 'approve', ok='승인했습니다')
         self.assertEqual(send().status_code, 403)                        # 끝난 결재에는 더하지 않는다
+
+    def test_reopen_needs_permission(self):
+        self.go('choi')
+        self.post('close_list', ok='마감했습니다', yyyymm='2026-03', kind='TRADE')
+        self.post('close_list', bad='권한이 없습니다', yyyymm='202603', reopen='TRADE', reason='전표 누락')
+        self.go('ceo')
+        self.post('close_list', bad='이유를 적어', yyyymm='202603', reopen='TRADE', reason='')
+        self.post('close_list', ok='마감을 풀었습니다', yyyymm='202603', reopen='TRADE', reason='전표 누락')
+        self.assertFalse(PeriodClose.objects.exists())

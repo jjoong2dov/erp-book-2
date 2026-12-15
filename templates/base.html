@@ -66,6 +66,10 @@
    <li class="nav-item dropdown"><a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">회계</a>
     <ul class="dropdown-menu">
     <li><a class="dropdown-item" href="{% url 'journal_list' %}">분개 전표</a></li>
+    <li><a class="dropdown-item" href="{% url 'trial_balance' %}">시산표</a></li>
+    <li><a class="dropdown-item" href="{% url 'income' %}">손익계산서</a></li>
+    <li><a class="dropdown-item" href="{% url 'position' %}">재무상태표</a></li>
+    <li><a class="dropdown-item" href="{% url 'reconcile' %}">장부 대사</a></li>
     {% if perms.accounting.add_booksetup %}<li><a class="dropdown-item" href="{% url 'books_open' %}">회계 시작</a></li>{% endif %}
     </ul></li>
    {% endif %}

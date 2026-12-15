@@ -41,7 +41,7 @@ def create_entry(day, lines, user, source_type='MANUAL', source_id=None, memo=''
         if not ((debit > 0 and credit == 0) or (debit == 0 and credit > 0)):
             raise BusinessError(f'{code}: 한 줄은 차변이나 대변 한쪽에만 금액을 적습니다.')
     if post:
-        ensure_period_open(day)
+        ensure_period_open(day, 'BOOKS')   # 13장: 회계 마감 기준
     _after_start(day)                      # 잠금을 잡은 뒤에 본다(회계 전환과 겹쳐도 시작일을 놓치지 않게)
     e = JournalEntry.objects.create(doc_no=next_doc_no('JE', day), entry_date=day, source_type=source_type,
                                     source_id=source_id, memo=memo, created_by=user, updated_by=user)
@@ -60,7 +60,7 @@ def post_entry(entry_id, user):
     e = JournalEntry.objects.select_for_update().get(pk=entry_id)   # 줄 넣기(트리거의 FOR SHARE)와 부딪친다
     if e.status != JournalEntry.DRAFT:
         raise BusinessError('이미 확정한 전표입니다.')
-    ensure_period_open(e.entry_date)
+    ensure_period_open(e.entry_date, 'BOOKS')
     _after_start(e.entry_date)
     agg = e.lines.aggregate(d=Sum('debit'), c=Sum('credit'))
     if (agg['d'] or 0) != (agg['c'] or 0) or e.lines.count() < 2:
@@ -81,7 +81,7 @@ def reverse_entry(entry_id, day, user, memo=''):
         raise BusinessError('역분개 전표를 다시 역분개할 수 없습니다. 원래 거래를 새로 분개하세요.')
     if JournalEntry.objects.filter(reverses=e).exists():
         raise BusinessError('이미 역분개한 전표입니다.')
-    ensure_period_open(day)
+    ensure_period_open(day, 'BOOKS')
     _after_start(day)
     r = JournalEntry.objects.create(doc_no=next_doc_no('JE', day), entry_date=day, source_type=e.source_type,
                                     source_id=e.source_id, memo=memo or f'{e.doc_no} 역분개', reverses=e,
