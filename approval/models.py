@@ -6,10 +6,13 @@ from common.models import Stamped
 
 
 class ApprovalDoc(Stamped):
-    """결재 문서. 1권은 발주 승인 한 종류. 반려 뒤 다시 올리면 새 결재 문서가 생긴다."""
+    """결재 문서. 반려 뒤 다시 올리면 새 결재 문서가 생긴다. 종류는 approval/kinds.py 에 등록."""
     IN_PROGRESS, APPROVED, REJECTED, RECALLED = 'IN_PROGRESS', 'APPROVED', 'REJECTED', 'RECALLED'
     STATUSES = [(IN_PROGRESS, '진행 중'), (APPROVED, '승인'), (REJECTED, '반려'), (RECALLED, '회수')]
-    order = models.ForeignKey('purchase.PurchaseOrder', on_delete=models.PROTECT,
+    # 2권 6장: 결재 대상 종류. 대상 문서마다 FK 칸을 하나씩 두고(대상이 지워지지 않게 PROTECT),
+    # 종류에 맞는 칸 하나만 채워졌는지 CHECK 로 지킨다. "종류 + 아무 id" 한 칸으로 두면 DB 가 대상을 보장하지 못한다.
+    kind = models.CharField(max_length=10, default='PO', db_default='PO')
+    order = models.ForeignKey('purchase.PurchaseOrder', on_delete=models.PROTECT, null=True, blank=True,
                               related_name='approvals')
     title = models.CharField(max_length=200)
     drafter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
@@ -25,6 +28,7 @@ class ApprovalDoc(Stamped):
             models.CheckConstraint(condition=Q(status__in=['IN_PROGRESS', 'APPROVED',
                                                            'REJECTED', 'RECALLED']),
                                    name='ck_approval_status'),
+            models.CheckConstraint(condition=Q(kind='PO', order__isnull=False), name='ck_approval_target'),
         ]
 
 
