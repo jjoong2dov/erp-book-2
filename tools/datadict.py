@@ -6,7 +6,8 @@ import subprocess
 
 AREAS = [('accounts_', '사용자·권한'), ('common_', '공통'), ('masters_', '기준 정보'),
          ('inventory_', '재고'), ('purchase_', '구매'), ('sales_', '판매'),
-         ('approval_', '결재'), ('finance_', '재무')]
+         ('approval_', '결재'), ('finance_', '재무'),
+         ('accounting_', '회계'), ('hr_', '인사·근태'), ('payroll_', '급여')]
 
 
 def q(args, sql):

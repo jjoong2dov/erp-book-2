@@ -52,7 +52,7 @@ class Command(BaseCommand):
         for g, codes in CODES.items():
             grp, _ = CommonCodeGroup.objects.get_or_create(code=g, defaults={'name': g})
             for i, (c, n) in enumerate(codes):
-                CommonCode.objects.update_or_create(group=grp, code=c, defaults={'name': n, 'sort': i})
+                CommonCode.objects.get_or_create(group=grp, code=c, defaults={'name': n, 'sort': i})
         for name, perms in ROLES.items():
             g, _ = Group.objects.get_or_create(name=name)
             g.permissions.set([Permission.objects.get(content_type__app_label=p.split('.')[0],
