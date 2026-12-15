@@ -8,7 +8,7 @@ from django.db.models import Q, Sum
 from common.services import BusinessError
 
 from .models import Account, JournalLine
-from .services import balance, book_start
+from .services import balance, book_start, stock_by_account
 
 
 def _sum(qs):
@@ -82,18 +82,17 @@ def balance_sheet(as_of):
 
 def reconcile_books():
     """보조원장 대사: 장부(분개) 금액과 업무 데이터 금액이 같은가. 다른 줄 목록을 돌려준다(비면 맞음).
-    - 상품(146) ↔ 재고 잔액 합계
+    - 상품(146)·원재료(153)·제품(150) ↔ 그 종류 품목의 재고 잔액 합계
     - 외상매출금(108)·외상매입금(251) 거래처별 ↔ partner_balance
     업무 데이터는 '지금' 값이므로, 마감할 달의 거래가 모두 끝난 뒤(다음 달 거래 전)에 돌린다."""
     from finance.services import partner_balance
-    from inventory.models import StockBalance
     from masters.models import Partner
     if book_start() is None:
         return []
     out = []
-    stock = StockBalance.objects.aggregate(a=Sum('amount'))['a'] or 0
-    if balance('146') != stock:
-        out.append(('146', '상품', balance('146'), stock))
+    for acc, name, stock in stock_by_account():
+        if balance(acc) != stock:
+            out.append((acc, name, balance(acc), stock))
     for p in Partner.objects.order_by('code'):
         b = partner_balance(p)
         if balance('108', partner=p) != b['receivable']:

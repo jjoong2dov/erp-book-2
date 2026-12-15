@@ -37,6 +37,14 @@ class Item(Stamped):
     category = models.ForeignKey(ItemCategory, on_delete=models.PROTECT, related_name='items')
     unit_code = models.CharField(max_length=10)  # 공통 코드 UNIT: EA, BOX ...
     is_active = models.BooleanField(default=True, db_default=True)
+    # 2권 18장: 재고 종류. 어느 재고 계정(146·153·150)에 적을지 정한다. 거래가 생긴 뒤에는 DB 가 못 바꾸게 막는다.
+    GOODS, MATERIAL, PRODUCT = 'GOODS', 'MATERIAL', 'PRODUCT'
+    stock_type = models.CharField(max_length=8, default=GOODS, db_default=GOODS,
+                                  choices=[(GOODS, '상품'), (MATERIAL, '원재료'), (PRODUCT, '제품')])
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(stock_type__in=['GOODS', 'MATERIAL', 'PRODUCT']),
+                                              name='ck_item_stock_type')]
 
     def __str__(self):
         return f'{self.code} {self.name}'

@@ -5,6 +5,7 @@
 - 거래처 채권·채무는 외상매출금(108)·외상매입금(251) 한 계정에서 더하고 뺀다. 미리 받은 돈은 108 이 대변으로
   남는 모습이 되고, 재무상태표를 만들 때 선수금으로 나눠 보인다(13장). 배분·배분 취소는 분개가 없다.
 - 창고 이동은 같은 '상품' 계정 안에서 움직이므로 분개가 없다.
+- 재고 계정은 품목의 재고 종류를 따른다: 상품 146, 원재료 153, 제품 150(18장).
 - 재고 금액은 원장(StockLedger)에 실제로 적힌 금액을 쓴다 → 13장에서 재고 계정과 원장이 1원까지 맞는다.
 """
 from django.db.models import Sum
@@ -19,9 +20,34 @@ def _on(day):
     return start is not None and day >= start
 
 
+# 18장: 재고 종류별 (재고 계정, 매출 계정, 매출원가 계정, 이름). 원재료를 그대로 팔면 상품 매출로 적는다(예제 회사).
+STOCK_ACC = {'GOODS': ('146', '401', '451', '상품'), 'MATERIAL': ('153', '401', '451', '원재료'),
+             'PRODUCT': ('150', '404', '455', '제품')}
+
+
 def _ledger(source_type, line_ids):
-    return StockLedger.objects.filter(source_type=source_type, source_line_id__in=list(line_ids)) \
-        .aggregate(a=Sum('amount'))['a'] or 0
+    """원장 금액을 재고 종류별로: [(종류, 금액)]"""
+    return list(StockLedger.objects.filter(source_type=source_type, source_line_id__in=list(line_ids))
+                .values_list('item__stock_type').annotate(a=Sum('amount')).order_by('item__stock_type'))
+
+
+def _stock(rows, memo):
+    """재고 계정 줄. 금액이 양수면 차변(늘어남), 음수면 대변(줄어듦)."""
+    return [_side(STOCK_ACC[t][0], a, f'{STOCK_ACC[t][3]} {memo}') for t, a in rows]
+
+
+def _cost(rows, memo):
+    """매출원가 줄: 재고가 줄어든 만큼 차변."""
+    return [_side(STOCK_ACC[t][2], -a, memo) for t, a in rows]
+
+
+def _sales(pairs, supply):
+    """매출액(supply)을 품목 종류별 매출 계정으로 나눈다. pairs: [(종류, 금액)]. 반품은 음수."""
+    by = {}
+    for t, a in pairs:
+        by[STOCK_ACC[t][1]] = by.get(STOCK_ACC[t][1], 0) + a
+    assert sum(by.values()) == supply
+    return [_side(acc, -a, '매출') for acc, a in sorted(by.items())]
 
 
 def _post(source_type, source_id, day, lines, user, memo, plug='451'):
@@ -40,9 +66,8 @@ def _post(source_type, source_id, day, lines, user, memo, plug='451'):
 def on_receipt(r, v, user):
     if not _on(r.received_date):
         return None
-    inv = _ledger(StockLedger.RECEIPT, r.lines.values_list('pk', flat=True))
     return _post('RECEIPT', r.pk, r.received_date, [
-        ('146', inv, 0, None, '상품 입고'),
+        *_stock(_ledger(StockLedger.RECEIPT, r.lines.values_list('pk', flat=True)), '입고'),
         ('135', v.vat, 0, None, '매입 부가세'),
         ('251', 0, v.total, v.partner, '외상 매입'),
     ], user, f'입고 {r.doc_no}')
@@ -51,13 +76,14 @@ def on_receipt(r, v, user):
 def on_shipment(s, v, user):
     if not _on(s.shipped_date):
         return None
-    cost = -_ledger(StockLedger.SHIP, s.lines.values_list('pk', flat=True))
+    out = _ledger(StockLedger.SHIP, s.lines.values_list('pk', flat=True))
+    sold = [(l.item.stock_type, l.qty * l.order_line.price) for l in s.lines.select_related('item', 'order_line')]
     return _post('SHIPMENT', s.pk, s.shipped_date, [
         ('108', v.total, 0, v.partner, '외상 매출'),
-        ('401', 0, v.supply_amount, None, '상품 매출'),
+        *_sales(sold, v.supply_amount),
         ('255', 0, v.vat, None, '매출 부가세'),
-        ('451', cost, 0, None, '매출 원가'),
-        ('146', 0, cost, None, '상품 출고'),
+        *_cost(out, '매출 원가'),
+        *_stock(out, '출고'),
     ], user, f'출고 {s.doc_no}')
 
 
@@ -67,24 +93,24 @@ def on_return(d, v, user):
     ids = d.lines.values_list('pk', flat=True)
     if d.kind == 'SALES':        # v.total 은 음수
         back = _ledger(StockLedger.SALES_RET, ids)
-        lines = [('401', -v.supply_amount, 0, None, '매출 반품'), ('255', -v.vat, 0, None, '매출 부가세 취소'),
+        sold = [(l.item.stock_type, -l.qty * l.price) for l in d.lines.select_related('item')]
+        lines = [*_sales(sold, v.supply_amount), ('255', -v.vat, 0, None, '매출 부가세 취소'),
                  ('108', 0, -v.total, v.partner, '외상 매출 감소'),
-                 ('146', back, 0, None, '반품 재입고'), ('451', 0, back, None, '매출 원가 취소')]
+                 *_stock(back, '반품 재입고'), *_cost(back, '매출 원가 취소')]
     else:
-        out = -_ledger(StockLedger.PURCH_RET, ids)
+        out = _ledger(StockLedger.PURCH_RET, ids)
         lines = [('251', -v.total, 0, v.partner, '외상 매입 감소'), ('135', 0, -v.vat, None, '매입 부가세 취소'),
-                 ('146', 0, out, None, '반품 출고')]
+                 *_stock(out, '반품 출고')]
     return _post('RETURN', d.pk, d.return_date, lines, user, f'반품 {d.doc_no}')
 
 
 def on_adjust(a, user):
     if not _on(a.adjust_date):
         return None
-    amt = sum(l.amount for l in a.lines.all())
-    if amt > 0:
-        lines = [('146', amt, 0, None, '재고 늘어남'), ('907', 0, amt, None, a.reason_code)]
-    else:
-        lines = [('959', -amt, 0, None, a.reason_code), ('146', 0, -amt, None, '재고 줄어듦')]
+    lines = []
+    for t, amt in a.lines.values_list('item__stock_type').annotate(a=Sum('amount')).order_by('item__stock_type'):
+        lines += _stock([(t, amt)], '재고 조정')
+        lines.append(_side('907' if amt > 0 else '959', -amt, a.reason_code))
     return _post('ADJUST', a.pk, a.adjust_date, lines, user, f'재고 조정 {a.doc_no}')
 
 
@@ -131,3 +157,15 @@ def on_payout(p, user):
         return None
     return create_entry(p.paid_date, [('253', p.amount, 0, None, '급여 지급'), ('103', 0, p.amount, None, '급여 지급')],
                         user, source_type='PAYOUT', source_id=p.pk, memo=f'급여 지급 {p.run.yyyymm}')
+
+
+# ---- 2권 18장: 조립 ----
+
+def on_assembly(o, user):
+    """자재 원가가 그대로 완성품 원가로 옮겨 간다(노무비·경비는 넣지 않는 예제)."""
+    if not _on(o.work_date):
+        return None
+    return _post('ASSEMBLY', o.pk, o.work_date, [
+        *_stock(_ledger(StockLedger.ASM_IN, [o.pk]), '조립 완성'),
+        *_stock(_ledger(StockLedger.ASM_OUT, o.lines.values_list('pk', flat=True)), '조립 투입'),
+    ], user, f'조립 {o.doc_no}')

@@ -20,8 +20,14 @@ class PartnerForm(forms.ModelForm):
 class ItemForm(forms.ModelForm):
     class Meta:
         model = Item
-        fields = ['code', 'name', 'category', 'unit_code', 'is_active']
-        labels = {'code': '코드', 'name': '이름', 'category': '분류', 'unit_code': '단위', 'is_active': '사용'}
+        fields = ['code', 'name', 'category', 'unit_code', 'stock_type', 'is_active']
+        labels = {'code': '코드', 'name': '이름', 'category': '분류', 'stock_type': '재고 종류', 'unit_code': '단위', 'is_active': '사용'}
+
+    def clean_stock_type(self):
+        t = self.cleaned_data['stock_type']
+        if self.instance.pk and t != Item.objects.get(pk=self.instance.pk).stock_type and self.instance.ledger.exists():
+            raise forms.ValidationError('거래가 있는 품목의 재고 종류는 바꿀 수 없습니다. 새 품목을 만드세요.')
+        return t
 
 
 def _list(request, model, title, new_url, edit_url, cols):

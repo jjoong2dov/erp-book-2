@@ -105,7 +105,6 @@ def open_books(start_date, cash, user, capital=0):
     전환일 기준 잔액을 정확히 만들 수 없다 → 그런 거래가 있으면 거부한다(전환일 아침, 업무 전에 실행)."""
     from finance.models import Payment, TradeVoucher
     from finance.services import partner_balance
-    from inventory.models import StockBalance
     from masters.models import Partner
     if BookSetup.objects.exists():
         raise BusinessError('이미 기초잔액을 만들었습니다. 고치려면 역분개 뒤 손으로 조정 분개를 하세요.')
@@ -127,9 +126,9 @@ def open_books(start_date, cash, user, capital=0):
             lines.append(('251', 0, pay, p, '기초 외상매입금'))
         elif pay < 0:
             lines.append(('251', -pay, 0, p, '기초 선급금'))
-    stock = StockBalance.objects.aggregate(a=Sum('amount'))['a'] or 0
-    if stock:
-        lines.append(('146', stock, 0, None, '기초 상품'))
+    for acc, name, stock in stock_by_account():
+        if stock:
+            lines.append((acc, stock, 0, None, f'기초 {name}'))
     if capital:
         lines.append(('331', 0, capital, None, '자본금'))
     diff = sum(l[1] for l in lines) - sum(l[2] for l in lines)
@@ -140,6 +139,14 @@ def open_books(start_date, cash, user, capital=0):
     e = create_entry(start_date, lines, user, source_type='OPENING', source_id=None, memo='회계 전환 기초잔액')
     BookSetup.objects.create(start_date=start_date, opening=e)
     return e
+
+
+def stock_by_account():
+    """재고 잔액을 재고 계정별로(18장): [(계정, 이름, 금액)]. 재고가 없는 계정도 0 으로 들어 있다."""
+    from inventory.models import StockBalance
+    from .rules import STOCK_ACC
+    sums = dict(StockBalance.objects.values_list('item__stock_type').annotate(a=Sum('amount')).order_by())
+    return [(acc, name, sums.get(t, 0)) for t, (acc, _, _, name) in STOCK_ACC.items()]
 
 
 def book_start():
