@@ -128,4 +128,12 @@ urlpatterns = [
     path('overtime/new/', tv.overtime_new, name='overtime_new'),
     path('overtime/<int:pk>/', tv.overtime_detail, name='overtime_detail'),
     path('overtime/<int:pk>/submit/', tv.overtime_submit, name='overtime_submit'),
+    path('leaves/', tv.leave_list, name='leave_list'),                                     # 15장
+    path('leaves/new/', tv.leave_new, name='leave_new'),
+    path('leaves/balance/', tv.leave_balance, name='leave_balance'),
+    path('leaves/grant/', tv.leave_grant, name='leave_grant'),
+    path('leaves/judge/', tv.leave_judge, name='leave_judge'),
+    path('leaves/<int:pk>/', tv.leave_detail, name='leave_detail'),
+    path('leaves/<int:pk>/submit/', tv.leave_submit, name='leave_submit'),
+    path('leaves/<int:pk>/cancel/', tv.leave_cancel, name='leave_cancel'),
 ]

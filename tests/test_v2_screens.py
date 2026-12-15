@@ -12,7 +12,8 @@ from approval import services as ap
 from approval.models import ApprovalDoc, ApprovalRule
 from finance import services as fs
 from finance.models import Expense, Payment, PaymentAllocation, PeriodClose
-from hr.models import Employee, Holiday
+from hr import attendance as at, services as hs
+from hr.models import DailyAttendance, Employee, Holiday, LeaveGrant, LeaveRequest
 from inventory.doc_services import adjust
 from inventory.models import StockTransfer
 from masters.models import Item, Partner, Warehouse
@@ -89,8 +90,8 @@ class ScreenTest(TestCase):
 
     def test_lists_open_for_their_role(self):
         for user, names in {
-            'seo': ['dept_tree', 'employee_list', 'holiday_list', 'rule_list', 'approver_change', 'attendance_month', 
-                    'punch_new', 'overtime_list'],
+            'seo': ['dept_tree', 'employee_list', 'holiday_list', 'rule_list', 'approver_change', 'attendance_month', 'leave_balance',
+                    'punch_new', 'overtime_list', 'leave_list'],
             'choi': ['journal_list', 'trial_balance', 'income', 'position', 'reconcile', 'books_open', 'expense_list'],
             'han': ['transfer_list', 'request_list'],
         }.items():
@@ -294,3 +295,38 @@ class ScreenTest(TestCase):
         self.post('close_list', bad='이유를 적어', yyyymm='202603', reopen='TRADE', reason='')
         self.post('close_list', ok='마감을 풀었습니다', yyyymm='202603', reopen='TRADE', reason='전표 누락')
         self.assertFalse(PeriodClose.objects.exists())
+
+    # ---- 14·15장 ----
+
+    def punches(self, e, ym):
+        y, m = int(ym[:4]), int(ym[4:])
+        for d in hs.workdays(e, dt.date(y, m, 1), dt.date(y, m + 1, 1) - dt.timedelta(1)):
+            for h, k in ((9, 'IN'), (18, 'OUT')):
+                at.punch(e, timezone.make_aware(dt.datetime.combine(d, dt.time(h))), k)
+
+    def test_attendance_and_leave(self):
+        kim = self.emp['kim']
+        self.punches(kim, '202603')
+        self.go('seo')
+        self.post('attendance_compute', bad='아직 끝나지 않은 달', m=timezone.localdate().strftime('%Y-%m'))
+        self.post('attendance_compute', ok='근태를 계산했습니다', m='2026-03')
+        self.post('punch_new', ok='넣었습니다', employee=kim.pk, at='2026-03-07T10:00', kind='IN', reason='카드 놓고 옴')
+        day = timezone.localdate()
+        LeaveGrant.objects.create(employee=kim, kind='ANNUAL', grant_date=day - dt.timedelta(400), expire_date=day + dt.timedelta(30), days=2)
+        self.go('kim')
+        self.assertContains(self.client.get(reverse('attendance_person', args=[kim.pk]) + '?m=2026-03'), '2026-03-02')
+        self.assertEqual(self.client.get(reverse('attendance_person', args=[self.emp['lee'].pk])).status_code, 404)
+        self.post('leave_new', bad='앞입니다', start='2026-03-10', end='2026-03-09', unit='DAY')
+        self.post('leave_new', ok='결재를 올렸습니다', start='2026-03-10', end='2026-03-10', unit='DAY')
+        r = LeaveRequest.objects.get()
+        self.assertContains(self.client.get(reverse('leave_list')), '2.0일')
+        self.go('park')
+        self.assertEqual(self.client.get(reverse('leave_detail', args=[r.pk])).status_code, 404)
+        self.approve('lee')
+        self.assertEqual(DailyAttendance.objects.get(employee=kim, work_date='2026-03-10').leave, 480)
+        self.go('kim')
+        self.assertEqual(self.client.post(reverse('leave_cancel', args=[r.pk])).status_code, 403)
+        self.go('seo')
+        self.assertContains(self.client.get(reverse('leave_balance')), '1.0')
+        self.post('leave_cancel', r.pk, ok='연차를 되돌렸습니다')
+        self.post('leave_grant', ok='근태가 계산되지 않았습니다', day=day.isoformat())

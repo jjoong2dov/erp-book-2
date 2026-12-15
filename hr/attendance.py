@@ -16,7 +16,7 @@ from django.utils import timezone
 from common.services import BusinessError, audit, next_doc_no
 
 from . import services as hs
-from .models import DailyAttendance, Employee, Holiday, OvertimeRequest, Punch
+from .models import DailyAttendance, Employee, Holiday, LeaveRequest, OvertimeRequest, Punch
 
 MIN = dt.timedelta(minutes=1)
 
@@ -112,12 +112,14 @@ def compute_day(emp, day):
     lunch = [(_at(day, dt.time(12)), _at(day, dt.time(12)) + dt.timedelta(minutes=sch.break_minutes))]
     approved = _union([(o.start, o.end) for o in OvertimeRequest.objects.filter(employee=emp, work_date=day,
                                                                                 status='APPROVED')])
-    regular = overtime = holiday = over8 = short = 0
+    regular = overtime = holiday = over8 = short = leave = 0
     worked = []
     if workday:
         reg_spans = _minus(_overlap(present, window), lunch)
-        regular = min(_minutes(reg_spans), 480)
-        short = 480 - regular
+        lv = LeaveRequest.objects.filter(employee=emp, status='APPROVED', start_date__lte=day, end_date__gte=day)
+        leave = min(sum(480 if r.unit == 'DAY' else 240 for r in lv), 480)      # 15장: 승인된 휴가
+        regular = min(_minutes(reg_spans), 480 - leave)
+        short = 480 - leave - regular
         ot_spans = _overlap(_minus(present, window), approved)
         overtime = _minutes(ot_spans)
         worked = reg_spans + ot_spans
@@ -129,7 +131,7 @@ def compute_day(emp, day):
     night = _minutes(_overlap(worked, _night(day)))
     d, _ = DailyAttendance.objects.update_or_create(
         employee=emp, work_date=day,
-        defaults=dict(is_workday=workday, first_in=first_in, last_out=last_out, regular=regular, short=short,
+        defaults=dict(is_workday=workday, first_in=first_in, last_out=last_out, regular=regular, short=short, leave=leave,
                       overtime=overtime, night=night, holiday=holiday, holiday_over8=over8))
     return d
 
@@ -149,7 +151,7 @@ def compute_month(emp, yyyymm):
 def month_summary(emp, yyyymm):
     y, m = int(yyyymm[:4]), int(yyyymm[4:])
     qs = DailyAttendance.objects.filter(employee=emp, work_date__year=y, work_date__month=m)
-    keys = ['regular', 'short', 'overtime', 'night', 'holiday', 'holiday_over8']
+    keys = ['regular', 'short', 'leave', 'overtime', 'night', 'holiday', 'holiday_over8']
     s = {k: sum(getattr(d, k) for d in qs) for k in keys}
     s['days'] = qs.count()
     return s
@@ -184,6 +186,7 @@ def _refresh(emp, day):
 
 def check_before_close(yyyymm):
     """근태 마감 직전: 재직자의 근무일이 모두 계산돼 있어야 하고, 계산된 날과 승인된 초과 근무가 있는 날은 원기록에서 다시 계산한다."""
+    from .leave import request_days
     y, m = int(yyyymm[:4]), int(yyyymm[4:])
     first = dt.date(y, m, 1)
     last = (first + dt.timedelta(31)).replace(day=1) - dt.timedelta(1)
@@ -193,6 +196,9 @@ def check_before_close(yyyymm):
         missing = [d for d in hs.workdays(emp, first, last) if d not in have]
         if missing:
             raise BusinessError(f'{emp.name} {missing[0]} 근태가 계산되지 않았습니다. 계산한 뒤 마감하세요.')
+        for r in LeaveRequest.objects.filter(employee=emp, status='APPROVED', start_date__lte=last, end_date__gte=first):
+            if request_days(emp, r.start_date, r.end_date, r.unit) != r.days:
+                raise BusinessError(f'{emp.name} 의 휴가 {r.doc_no} 는 승인한 뒤 휴일이나 휴직이 바뀌었습니다. 취소하고 다시 신청하세요.')
         # 휴일은 저장된 줄이 없을 수 있다. 승인된 휴일 근무가 빠진 채 마감되지 않게 함께 계산한다
         asked = OvertimeRequest.objects.filter(employee=emp, status='APPROVED', work_date__range=(first, last))
         for d in sorted({*have, *asked.values_list('work_date', flat=True)}):

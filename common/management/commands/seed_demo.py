@@ -32,9 +32,9 @@ ROLES = {
              'accounting.add_booksetup'],
     '인사': ['accounts.view_department', 'accounts.change_department', 'hr.view_employee', 'hr.add_employee',
              'hr.change_employee', 'hr.view_holiday', 'hr.add_holiday', 'hr.view_dailyattendance',
-             'hr.change_dailyattendance', 'hr.add_punch', 'hr.view_overtimerequest',
-             'approval.view_approvalrule', 'approval.add_approvalrule', 'approval.change_approvalrule',
-             'approval.change_approvalline'],
+             'hr.change_dailyattendance', 'hr.add_punch', 'hr.view_overtimerequest', 'hr.view_leaverequest',
+             'hr.change_leaverequest', 'hr.view_leavegrant', 'hr.add_leavegrant', 'approval.view_approvalrule',
+             'approval.add_approvalrule', 'approval.change_approvalrule', 'approval.change_approvalline'],
     '마감 풀기': ['finance.view_tradevoucher', 'finance.add_periodclose', 'finance.delete_periodclose'],
 }
 # (아이디, 성, 이름, 부서, 역할들, 데이터 범위)
@@ -117,7 +117,7 @@ class Command(BaseCommand):
         for kind in {'PR', 'EX'} - have:
             add_rule(kind, 0, 500_000, '50만 원 미만: 부서장', [('TEAM_HEAD', None)])
             add_rule(kind, 500_000, None, '50만 원 이상: 부서장과 대표', [('TEAM_HEAD', None), ('USER', users['ceo'])])
-        for kind in {'OT'} - have:                      # 초과 근무(14장)
+        for kind in {'OT', 'LV'} - have:                # 초과 근무(14장), 휴가(15장)
             add_rule(kind, 0, None, '부서장', [('TEAM_HEAD', None)])
         sch, _ = WorkSchedule.objects.get_or_create(code='NORMAL', defaults=dict(
             name='통상 근무', start_time=dt.time(9), end_time=dt.time(18), break_minutes=60))
